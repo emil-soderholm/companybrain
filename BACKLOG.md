@@ -22,7 +22,7 @@ This backlog tracks all planned work across the four project sprints and mirrors
 | `CB-01` | Track A | Initialize GitHub repository, folder structure, sample data copy, `PLAN.md`, and `BACKLOG.md` | Emil | `Done` |
 | `CB-02` | Track A | Configure GitHub branch protection on `main` and mirror tasks into GitHub Projects Kanban board | Emil | `Todo` |
 | `CB-03` | Track A | Implement PostgreSQL DDL in `backend/sql/schema.sql` (core tables, FKs, `UNIQUE(guide_id, version)`, FTS `tsvector` + `GIN` indexes) | Emil | `Done` |
-| `CB-04` | Track A | Implement `backend/scripts/seed_data.py` to import CSVs, JSON tickets, PDF bytes + `pypdf` text, MD frontmatter/chunks, and optional handover/inventory files | Emil | `Todo` |
+| `CB-04` | Track A | Implement `backend/scripts/seed_data.py` to import CSVs, JSON tickets, PDF bytes + `pypdf` text, MD frontmatter/chunks, and optional handover/inventory files | Emil | `Done` |
 | `CB-05` | Track B | Set up FastAPI DB connection pool, Pydantic schemas, config loader, and verify `GET /api/health` against PostgreSQL | Neea | `Todo` |
 | `CB-06` | Track B | Implement `GET /api/customers`, `/api/customers/{id}`, `/api/laptops`, and `/api/laptops/{id}` endpoints | Neea | `Todo` |
 | `CB-07` | Track C | Install client dependencies (`npm install`), finalize Ember Island theme, sidebar layout, and typed API client wrapper | Jussi | `Todo` |
