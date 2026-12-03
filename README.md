@@ -36,6 +36,16 @@ companybrain/
 
 ## Quickstart (Local Development)
 
+### 0. Local Database (Docker PostgreSQL 16)
+
+```bash
+# Start PostgreSQL 16 on localhost:5432 (auto-applies backend/sql/schema.sql on first start)
+docker compose up -d
+
+# Re-apply schema changes cleanly to an existing container
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U companybrain -d companybrain < backend/sql/schema.sql
+```
+
 ### 1. Backend (`backend/`)
 
 ```bash
