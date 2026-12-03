@@ -3,9 +3,10 @@
 Track B Owner: Neea
 """
 
-import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import get_settings
 
 app = FastAPI(
     title="Company Brain API",
@@ -15,15 +16,11 @@ app = FastAPI(
     openapi_url="/api/openapi.json",
 )
 
-cors_origins = [
-    origin.strip()
-    for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
-    if origin.strip()
-]
+settings = get_settings()
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=cors_origins,
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
