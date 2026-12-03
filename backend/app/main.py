@@ -1,0 +1,48 @@
+"""FastAPI entry point for Company Brain (LXC 2).
+
+Track B Owner: Neea
+"""
+
+import os
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+app = FastAPI(
+    title="Company Brain API",
+    description="Internal support API and RAG service for Ember Island IT Services.",
+    version="0.1.0",
+    docs_url="/api/docs",
+    openapi_url="/api/openapi.json",
+)
+
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
+    if origin.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/api/health", tags=["health"])
+def health_check() -> dict[str, str]:
+    """Return service liveness status.
+
+    TODO(CB-05): Add PostgreSQL connectivity check against DATABASE_URL.
+    """
+    return {"status": "ok", "service": "companybrain-api"}
+
+
+# TODO(CB-06, CB-11, CB-12, CB-17): Register routers under /api:
+#   - app.include_router(customers.router, prefix="/api")
+#   - app.include_router(laptops.router, prefix="/api")
+#   - app.include_router(tickets.router, prefix="/api")
+#   - app.include_router(agreements.router, prefix="/api")
+#   - app.include_router(guides.router, prefix="/api")
+#   - app.include_router(ask.router, prefix="/api")

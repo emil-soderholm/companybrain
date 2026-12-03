@@ -1,0 +1,38 @@
+# LXC 1 — Nginx Reverse Proxy & Static Web SPA Configuration (Starter Template)
+# Replace <SERVER_NAME>, <LXC2_IP>, and certificate paths before enabling on LXC 1.
+
+server {
+    listen 80;
+    server_name <SERVER_NAME>;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name <SERVER_NAME>;
+
+    # Generate an internal self-signed or Proxmox CA cert on LXC 1 (never commit .key files)
+    ssl_certificate     /etc/ssl/certs/companybrain.crt;
+    ssl_certificate_key /etc/ssl/private/companybrain.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    # Static Web Frontend (built via `npm run build:web` from client/)
+    root /var/www/companybrain;
+    index index.html;
+
+    # Reverse-proxy API calls to LXC 2 (FastAPI) over internal HTTP
+    location /api/ {
+        proxy_pass http://<LXC2_IP>:8000/api/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+    }
+
+    # SPA client-side route fallback
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

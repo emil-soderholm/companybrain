@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node / Vite / Electron
+node_modules/
+client/dist/
+client/dist-electron/
+client/release/
+npm-debug.log*
+
+# Environment & secrets (keep *.env.example tracked)
+.env
+.env.local
+*.env
+!*.env.example
+
+# TLS certificates and private keys
+*.key
+*.pem
+*.crt
+
+# OS & IDEs
+.DS_Store
+.vscode/
+.idea/
+*.swp
