@@ -58,6 +58,9 @@ cp .env.example .env
 # Verify sample data paths before seeding PostgreSQL
 python3 scripts/seed_data.py --check
 
+# Import sample data into PostgreSQL (idempotent — safe to re-run)
+python3 scripts/seed_data.py
+
 # Start the FastAPI development server
 uvicorn app.main:app --reload --port 8000
 ```
