@@ -1,22 +1,47 @@
 # Company Brain — Proxmox Deployment Runbook
 
-> **Status:** Runbook template (Track A — Emil). Fill in concrete Proxmox hostnames, IPs, and exact commands as each container is provisioned.
+> **Status:** Active runbook (Track A — Emil). LXC 3 (`harri-lamp-21` / `10.0.3.121`) is provisioned and seeded; LXC 2 and LXC 1 follow in upcoming tasks.
 
 ## Prerequisites
-- Three Debian 12 or Ubuntu 24.04 LXC containers created on the Proxmox cluster on a shared internal bridge:
-  - **LXC 1**: Nginx Reverse Proxy + Static Web SPA
-  - **LXC 2**: Python 3.12 + FastAPI Backend & RAG Service
-  - **LXC 3**: PostgreSQL 16 Data Service
-- Git repository cloned/pulled cleanly on LXC 2 (and built `client/dist` pushed/copied to LXC 1).
+- Three Debian 13 (trixie) LXC containers provisioned for Group 7 on internal subnet `10.0.3.0/24` (512 MiB RAM, 3.9 GB disk each):
+  - **LXC 1 (`harri-lamp-19`, `10.0.3.119`)**: Nginx Reverse Proxy + Static Web SPA
+  - **LXC 2 (`harri-lamp-20`, `10.0.3.120`)**: Python 3.13 + FastAPI Backend & RAG Service
+  - **LXC 3 (`harri-lamp-21`, `10.0.3.121`)**: PostgreSQL 17 Data Service
+- Never commit SSH passwords or PostgreSQL credentials to Git; keep container secrets in root-only `.env` files (`chmod 600`).
 
 ---
 
-## 1. LXC 3 — PostgreSQL 16 (`infra/lxc3-postgres/`)
-1. Install PostgreSQL 16 (`apt update && apt install -y postgresql`).
-2. Create the `companybrain` database and dedicated application role with a strong password.
-3. Configure `postgresql.conf` (`listen_addresses = '<LXC3_IP>'` or `'*'`) and `pg_hba.conf` to allow SCRAM-SHA-256 connections **only** from `<LXC2_IP>/32`.
-4. Restart PostgreSQL (`systemctl restart postgresql` and verify `systemctl enable postgresql`).
-5. Apply `backend/sql/schema.sql` and run `backend/scripts/seed_data.py` against the database.
+## 1. LXC 3 — PostgreSQL 17 (`harri-lamp-21`, `10.0.3.121`)
+1. Deploy `infra/lxc3-postgres/setup-postgres.sh`, `backend/sql/schema.sql`, `backend/scripts/seed_data.py`, and `data/` to `/opt/companybrain` on LXC 3.
+2. Generate and store a strong database password in `/root/.companybrain-db.env` (`chmod 600`):
+   ```bash
+   umask 077
+   DB_PW="$(openssl rand -hex 12)"
+   cat > /root/.companybrain-db.env <<EOF
+   DB_PASSWORD=${DB_PW}
+   DATABASE_URL=postgresql://companybrain:${DB_PW}@10.0.3.121:5432/companybrain
+   EOF
+   ```
+3. Run the idempotent provisioning script (disables pre-installed `apache2`/`mariadb`, installs PostgreSQL 17, tunes for 512 MiB RAM, binds `listen_addresses = 'localhost,10.0.3.121'`, restricts `pg_hba.conf` to `10.0.3.120/32` with `scram-sha-256`, creates `companybrain` role/DB, and applies `schema.sql`):
+   ```bash
+   set -a && source /root/.companybrain-db.env && set +a
+   LXC3_IP=10.0.3.121 LXC2_IP=10.0.3.120 \
+     SCHEMA_FILE=/opt/companybrain/backend/sql/schema.sql \
+     /opt/companybrain/infra/lxc3-postgres/setup-postgres.sh
+   ```
+4. Create a lightweight seeder virtualenv on LXC 3 and seed the sample dataset:
+   ```bash
+   apt-get install -y python3-venv
+   python3 -m venv /opt/companybrain/seed-venv
+   /opt/companybrain/seed-venv/bin/pip install "psycopg[binary]" pypdf python-frontmatter python-dotenv
+   /opt/companybrain/seed-venv/bin/python /opt/companybrain/backend/scripts/seed_data.py \
+     --data-dir /opt/companybrain/data \
+     --database-url "postgresql://companybrain:${DB_PASSWORD}@127.0.0.1:5432/companybrain"
+   ```
+5. Verify isolation & connectivity:
+   - On LXC 3: `ss -tlnp` shows `5432` bound only to `127.0.0.1` and `10.0.3.121`.
+   - From LXC 2 (`10.0.3.120`): `psql "postgresql://companybrain:<DB_PASSWORD>@10.0.3.121:5432/companybrain" -c "SELECT COUNT(*) FROM customers;"` returns `3`.
+   - From LXC 1 (`10.0.3.119`): PostgreSQL rejects the connection (`no pg_hba.conf entry for host "10.0.3.119"`).
 
 ---
 
