@@ -31,7 +31,7 @@ This backlog tracks all planned work across the four project sprints and mirrors
 ### Sprint 2 — Core Technician Flows & Proxmox LXC 2/3
 | ID | Track | Task Description | Assignee | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `CB-09` | Track A | Provision **LXC 3 (PostgreSQL 16)** on Proxmox, restrict `pg_hba.conf` to LXC 2, apply `schema.sql`, and run `seed_data.py` | Emil | `Backlog` |
+| `CB-09` | Track A | Provision **LXC 3 (PostgreSQL 17)** on Proxmox, restrict `pg_hba.conf` to LXC 2, apply `schema.sql`, and run `seed_data.py` | Emil | `Done` |
 | `CB-10` | Track A | Provision **LXC 2 (Backend API)** on Proxmox with Python 3.12 venv, `.env`, and `companybrain-api.service` systemd unit | Emil | `Backlog` |
 | `CB-11` | Track B | Implement `GET /api/tickets/{id}`, `GET /api/agreements/{id}/pdf` (inline PDF stream + `Current`/`Expired` calculation), and `GET /api/loan-inventory` | Neea | `Backlog` |
 | `CB-12` | Track B | Implement `GET /api/guides` (PostgreSQL Full-Text Search, `published` default) and `GET /api/guides/{guide_ref}` (version history + slug lookup) | Neea | `Backlog` |

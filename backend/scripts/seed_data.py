@@ -508,7 +508,7 @@ def seed_guides(cur: Any, data_dir: Path) -> tuple[int, int]:
     import frontmatter
 
     guides_root = data_dir / "guides"
-    guide_paths = sorted(guides_root.rglob("*.md"))
+    guide_paths = [p for p in sorted(guides_root.rglob("*.md")) if not p.name.startswith(".")]
     guide_count = 0
     chunk_count = 0
 
