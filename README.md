@@ -58,7 +58,7 @@ Interactive OpenAPI documentation is available at `http://localhost:8000/api/doc
 
 ```bash
 cd client
-npm install
+npm ci
 cp .env.example .env
 
 # Web SPA development server (proxies /api to localhost:8000)
@@ -67,8 +67,8 @@ npm run dev
 # Build static web bundle for LXC 1 Nginx
 npm run build:web
 
-# Launch Electron desktop shell (requires Vite dev server or built dist/)
-npm run desktop:dev
+# Build the web UI and launch Electron with dist/index.html
+npm run build:desktop
 ```
 
 ## Documentation & Planning
