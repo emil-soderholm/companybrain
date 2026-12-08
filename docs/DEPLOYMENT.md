@@ -1,6 +1,6 @@
 # Company Brain — Proxmox Deployment Runbook
 
-> **Status:** Active runbook (Track A — Emil). LXC 3 (`harri-lamp-21` / `10.0.3.121`) and LXC 2 (`harri-lamp-20` / `10.0.3.120`) are provisioned and verified; LXC 1 follows in `CB-15`.
+> **Status:** Active runbook (Track A — Emil). All three Proxmox containers — LXC 3 (`10.0.3.121`), LXC 2 (`10.0.3.120`), and LXC 1 (`10.0.3.119`) — are provisioned and verified end-to-end.
 
 ## Prerequisites
 - Three Debian 13 (trixie) LXC containers provisioned for Group 7 on internal subnet `10.0.3.0/24` (512 MiB RAM, 3.9 GB disk each):
@@ -63,19 +63,21 @@
 
 ---
 
-## 3. LXC 1 — Nginx Reverse Proxy & Web UI (`infra/lxc1-nginx/`)
-1. Install Nginx (`apt update && apt install -y nginx`).
-2. Generate or install TLS certificate & private key for internal HTTPS (do **not** commit private keys to Git).
-3. Copy `client/dist/` build artifacts to `/var/www/companybrain/`.
-4. Adapt `infra/lxc1-nginx/nginx.conf.example` with `<LXC2_IP>` and `<SERVER_NAME>`, place it under `/etc/nginx/sites-available/companybrain`, and symlink into `sites-enabled`.
-5. Test and reload Nginx:
+## 3. LXC 1 — Nginx Reverse Proxy & Web UI (`harri-lamp-19`, `10.0.3.119`)
+1. Run `infra/lxc1-nginx/setup-nginx.sh` as `root` on LXC 1:
    ```bash
-   nginx -t && systemctl enable --now nginx && systemctl reload nginx
+   LXC1_IP=10.0.3.119 LXC2_IP=10.0.3.120 ./infra/lxc1-nginx/setup-nginx.sh
    ```
-6. Verify HTTPS end-to-end from a technician workstation:
-   - Web UI loads at `https://<LXC1_HOST>/`
-   - API health responds at `https://<LXC1_HOST>/api/health`
-   - Electron desktop client connects to `https://<LXC1_HOST>/api`
+   This disables pre-installed `apache2`/`mariadb` (freeing port `80` and RAM), installs `nginx` and `openssl`, generates a self-signed TLS certificate at `/etc/ssl/certs/companybrain.crt` (with SANs for `10.0.3.119`, `harri-lamp-19`, and `vamk.net`), configures `/etc/nginx/sites-available/companybrain` to serve ports `80` & `443` and reverse-proxy `/api/` to `http://10.0.3.120:8000/api/`, and verifies `nginx -t`.
+2. Build and deploy the static React Web SPA (`client/dist`) from your workstation whenever frontend updates merge to `main`:
+   ```bash
+   ./infra/lxc1-nginx/deploy-web.sh
+   ```
+3. Verify end-to-end from a technician workstation:
+   - Web UI loads at `http://vamk.net:33019/`
+   - API health responds via Nginx proxy at `http://vamk.net:33019/api/health`
+   - FastAPI Swagger UI loads at `http://vamk.net:33019/api/docs`
+   - Internal HTTPS responds on LXC 1 (`curl -fsSk https://10.0.3.119/api/health`)
 
 ---
 
