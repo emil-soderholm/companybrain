@@ -1,6 +1,6 @@
 # Company Brain — Proxmox Deployment Runbook
 
-> **Status:** Active runbook (Track A — Emil). LXC 3 (`harri-lamp-21` / `10.0.3.121`) is provisioned and seeded; LXC 2 and LXC 1 follow in upcoming tasks.
+> **Status:** Active runbook (Track A — Emil). LXC 3 (`harri-lamp-21` / `10.0.3.121`) and LXC 2 (`harri-lamp-20` / `10.0.3.120`) are provisioned and verified; LXC 1 follows in `CB-15`.
 
 ## Prerequisites
 - Three Debian 13 (trixie) LXC containers provisioned for Group 7 on internal subnet `10.0.3.0/24` (512 MiB RAM, 3.9 GB disk each):
@@ -45,23 +45,21 @@
 
 ---
 
-## 2. LXC 2 — FastAPI Backend (`infra/lxc2-backend/`)
-1. Install Python 3.12, `python3-venv`, and build tools if needed.
-2. Deploy repository code to `/opt/companybrain`.
-3. Create virtual environment and install dependencies:
+## 2. LXC 2 — FastAPI Backend (`harri-lamp-20`, `10.0.3.120`)
+1. Copy `infra/lxc2-backend/setup-backend.sh` (or clone the repo) onto LXC 2 and run it once with LXC 3's `DATABASE_URL` (stored privately in `/root/.companybrain-db.env` on LXC 3):
    ```bash
-   cd /opt/companybrain/backend
-   python3 -m venv .venv
-   .venv/bin/pip install -r requirements.txt
+   DATABASE_URL="postgresql://companybrain:<DB_PASSWORD>@10.0.3.121:5432/companybrain" \
+     /opt/companybrain/infra/lxc2-backend/setup-backend.sh
    ```
-4. Create `/opt/companybrain/backend/.env` from `.env.example` with LXC 3's `DATABASE_URL` and the configured LLM settings (`OLLAMA_BASE_URL` or `LLM_API_KEY`).
-5. Install and start `infra/lxc2-backend/companybrain-api.service`:
+   This script disables pre-installed `apache2`/`mariadb`, creates the `companybrain` system user, clones `main` into `/opt/companybrain`, installs `backend/requirements.txt` into `/opt/companybrain/backend/.venv`, writes `/opt/companybrain/backend/.env` (`chmod 600`), installs `companybrain-api.service` (`--workers 1 --proxy-headers --forwarded-allow-ips=10.0.3.119,127.0.0.1`), and enables + starts the service.
+2. To redeploy whenever new backend PRs merge to `main` (reuses existing `.env`):
    ```bash
-   cp /opt/companybrain/infra/lxc2-backend/companybrain-api.service /etc/systemd/system/
-   systemctl daemon-reload
-   systemctl enable --now companybrain-api
+   /opt/companybrain/infra/lxc2-backend/setup-backend.sh
    ```
-6. Verify locally on LXC 2: `curl http://localhost:8000/api/health`.
+3. Verify locally on LXC 2 and from LXC 1 (`10.0.3.119`):
+   - On LXC 2: `curl -fsS http://127.0.0.1:8000/api/health` returns `{"status":"ok","service":"companybrain-api"}`.
+   - From LXC 1 (`10.0.3.119`): `curl -fsS http://10.0.3.120:8000/api/health` returns `{"status":"ok","service":"companybrain-api"}`.
+   - Verify LXC 2's `.venv` + `app.config.get_settings()` queries `10.0.3.121:5432` cleanly as user `companybrain`.
 
 ---
 

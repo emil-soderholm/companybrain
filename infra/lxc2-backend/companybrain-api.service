@@ -9,9 +9,11 @@ User=companybrain
 Group=companybrain
 WorkingDirectory=/opt/companybrain/backend
 EnvironmentFile=/opt/companybrain/backend/.env
-ExecStart=/opt/companybrain/backend/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+ExecStart=/opt/companybrain/backend/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips=10.0.3.119,127.0.0.1
 Restart=on-failure
 RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target
