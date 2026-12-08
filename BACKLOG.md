@@ -41,7 +41,7 @@ This backlog tracks all planned work across the four project sprints and mirrors
 ### Sprint 3 — RAG Engine, Web Frontend & Proxmox LXC 1
 | ID | Track | Task Description | Assignee | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `CB-15` | Track A | Provision **LXC 1 (Nginx)** on Proxmox with HTTPS TLS cert, `/api/` reverse proxy to LXC 2, and static deployment script for `client/dist` | Emil | `Backlog` |
+| `CB-15` | Track A | Provision **LXC 1 (Nginx)** on Proxmox with HTTPS TLS cert, `/api/` reverse proxy to LXC 2, and static deployment script for `client/dist` | Emil | `Done` |
 | `CB-16` | Track B | Implement entity extraction (`LT-*`, `CUST-*`, `HD-*`), active agreement/published guide chunk retrieval, and `draft` exclusion in RAG retriever | Neea | `Backlog` |
 | `CB-17` | Track B | Implement LLM client adapter (Ollama `/api/chat` + cloud API fallback) and `POST /api/ask` with strict `[1]..[n]` source citations and snapshot caveats | Neea | `Backlog` |
 | `CB-18` | Track C | Build **Ask Company Brain** view with question input, loading/error states, rendered `[1]..[n]` answer, and clickable **Sources** links | Jussi | `Backlog` |

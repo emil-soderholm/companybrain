@@ -1,22 +1,25 @@
-# LXC 1 — Nginx Reverse Proxy & Static Web SPA Configuration (Starter Template)
-# Replace <SERVER_NAME>, <LXC2_IP>, and certificate paths before enabling on LXC 1.
+# LXC 1 — Nginx Reverse Proxy & Static Web SPA Configuration (Template)
+# Replace <LXC2_IP> (10.0.3.120 on Group 7) before enabling on LXC 1.
+# Both HTTP (port 80, used by Proxmox NAT http://vamk.net:33019) and HTTPS (port 443)
+# are served directly without a 301 redirect on port 80 so external NAT port mapping works.
 
 server {
-    listen 80;
-    server_name <SERVER_NAME>;
-    return 301 https://$host$request_uri;
-}
+    listen 80 default_server;
+    listen 443 ssl default_server;
+    http2 on;
 
-server {
-    listen 443 ssl http2;
-    server_name <SERVER_NAME>;
+    server_name _;
 
-    # Generate an internal self-signed or Proxmox CA cert on LXC 1 (never commit .key files)
+    # Self-signed or internal CA TLS certificate generated on LXC 1 (never commit .key files)
     ssl_certificate     /etc/ssl/certs/companybrain.crt;
     ssl_certificate_key /etc/ssl/private/companybrain.key;
     ssl_protocols       TLSv1.2 TLSv1.3;
 
-    # Static Web Frontend (built via `npm run build:web` from client/)
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    client_max_body_size 20m;
+
+    # Static Web Frontend (built via `VITE_API_BASE_URL=/api npm run build:web` from client/)
     root /var/www/companybrain;
     index index.html;
 
@@ -29,6 +32,13 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 120s;
+    }
+
+    # Immutable hashed Vite assets
+    location /assets/ {
+        expires 7d;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
     }
 
     # SPA client-side route fallback
