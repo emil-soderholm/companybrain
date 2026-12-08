@@ -22,7 +22,7 @@
    DATABASE_URL=postgresql://companybrain:${DB_PW}@10.0.3.121:5432/companybrain
    EOF
    ```
-3. Run the idempotent provisioning script (disables pre-installed `apache2`/`mariadb`, installs PostgreSQL 17, tunes for 512 MiB RAM, binds `listen_addresses = 'localhost,10.0.3.121'`, restricts `pg_hba.conf` to `10.0.3.120/32` with `scram-sha-256`, creates `companybrain` role/DB, and applies `schema.sql`):
+3. Run the idempotent provisioning script (disables pre-installed `apache2`/`mariadb`, installs PostgreSQL 17, tunes for 512 MiB RAM, sets `listen_addresses = '*'` so PostgreSQL binds cleanly at boot even before LXC DHCP assigns `eth0`, restricts `pg_hba.conf` to `10.0.3.120/32` with `scram-sha-256`, creates `companybrain` role/DB with `UTF8` / `C.UTF-8`, and applies `schema.sql`):
    ```bash
    set -a && source /root/.companybrain-db.env && set +a
    LXC3_IP=10.0.3.121 LXC2_IP=10.0.3.120 \
@@ -39,7 +39,7 @@
      --database-url "postgresql://companybrain:${DB_PASSWORD}@127.0.0.1:5432/companybrain"
    ```
 5. Verify isolation & connectivity:
-   - On LXC 3: `ss -tlnp` shows `5432` bound only to `127.0.0.1` and `10.0.3.121`.
+   - On LXC 3: `ss -tlnp` shows `5432` listening (`0.0.0.0:5432`) and ports `80`/`3306` closed.
    - From LXC 2 (`10.0.3.120`): `psql "postgresql://companybrain:<DB_PASSWORD>@10.0.3.121:5432/companybrain" -c "SELECT COUNT(*) FROM customers;"` returns `3`.
    - From LXC 1 (`10.0.3.119`): PostgreSQL rejects the connection (`no pg_hba.conf entry for host "10.0.3.119"`).
 
@@ -81,5 +81,25 @@
 
 ---
 
-## 4. Reboot Persistence Check (Sprint 4)
-Reboot LXC 3, LXC 2, and LXC 1 in order and confirm `postgresql`, `companybrain-api`, and `nginx` start automatically and serve data without manual intervention.
+## 4. Reboot Persistence Check (Verified)
+Reboot containers in dependency order (**LXC 3 -> LXC 2 -> LXC 1**) and confirm all services recover automatically without manual intervention:
+
+1. **LXC 3 (`harri-lamp-21`)**: `postgresql@17-main` starts automatically on boot and binds `0.0.0.0:5432` (`listen_addresses = '*'` prevents LXC DHCP boot-order races before `eth0` gets `10.0.3.121`, while `pg_hba.conf` continues to allow only `10.0.3.120/32`).
+2. **LXC 2 (`harri-lamp-20`)**: `companybrain-api.service` starts automatically (`systemctl is-enabled` -> `enabled`), `/api/health` responds `200`, and `app.config.get_settings()` queries `LT-1042` from LXC 3 (`10.0.3.121:5432`).
+3. **LXC 1 (`harri-lamp-19`)**: `nginx.service` starts automatically (`systemctl is-enabled` -> `enabled`), `apache2`/`mariadb` remain `inactive` across all 3 containers, LXC 1 is still rejected by LXC 3's `pg_hba.conf`, and `http://vamk.net:33019/` + `http://vamk.net:33019/api/health` recover cleanly.
+
+---
+
+## 5. Day-2 Redeploy Cheatsheet
+- **Update LXC 2 Backend** (after merging backend PRs to `main`):
+  ```bash
+  ssh -p 23020 root@vamk.net "/opt/companybrain/infra/lxc2-backend/setup-backend.sh"
+  ```
+- **Update LXC 1 Web UI** (after merging frontend PRs to `main`):
+  ```bash
+  ./infra/lxc1-nginx/deploy-web.sh
+  ```
+- **Re-seed / Update Sample Data on LXC 3** (idempotent):
+  ```bash
+  ssh -p 23021 root@vamk.net "set -a && source /root/.companybrain-db.env && set +a && /opt/companybrain/seed-venv/bin/python /opt/companybrain/backend/scripts/seed_data.py --data-dir /opt/companybrain/data --database-url \"postgresql://companybrain:\${DB_PASSWORD}@127.0.0.1:5432/companybrain\""
+  ```

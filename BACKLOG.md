@@ -50,7 +50,7 @@ This backlog tracks all planned work across the four project sprints and mirrors
 ### Sprint 4 — Verification, Documentation & Interview Prep
 | ID | Track | Task Description | Assignee | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| `CB-20` | Track A | Finalize `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, ER diagram, and verify container reboot persistence across LXC 1, 2, and 3 | Emil | `Backlog` |
+| `CB-20` | Track A | Finalize `docs/ARCHITECTURE.md`, `docs/DEPLOYMENT.md`, ER diagram, and verify container reboot persistence across LXC 1, 2, and 3 | Emil | `Done` |
 | `CB-21` | Track B | Finalize `docs/API.md` (all endpoints + example JSON responses) and write `pytest` suite covering all 5 demo scenarios + 3 RAG edge-case tests | Neea | `Backlog` |
 | `CB-22` | Track C | Polish UI states, verify parity between Electron Desktop client and Nginx Web SPA, and write User/UI manual verification checklist | Jussi | `Backlog` |
 | `CB-23` | All | Execute full 8-point verification checklist against the 3 live Proxmox LXC containers | All | `Backlog` |

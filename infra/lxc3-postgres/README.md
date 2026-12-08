@@ -40,6 +40,6 @@ Hosts all Company Brain relational tables, Markdown guide revisions, extracted t
    ```
 
 ## Security & Verification
-- `ss -tlnp` confirms PostgreSQL binds only to `127.0.0.1:5432` and `10.0.3.121:5432` (ports `80` and `3306` are closed).
+- `ss -tlnp` confirms PostgreSQL listens on `0.0.0.0:5432` (`listen_addresses = '*'`, avoiding LXC DHCP boot-order races before `eth0` gets `10.0.3.121`), while ports `80` and `3306` are closed.
 - `pg_hba.conf` permits network logins only from `10.0.3.120/32` (LXC 2) with `scram-sha-256`; connections from LXC 1 (`10.0.3.119`) are rejected.
 - `systemctl is-enabled postgresql` reports `enabled` for reboot persistence.

@@ -61,9 +61,10 @@ echo "Detected PostgreSQL ${PG_VER} cluster '${PG_CLUSTER}' at ${PG_CONF_DIR}"
 echo "[3/6] Writing drop-in configuration (${PG_CONF_DIR}/conf.d/99-companybrain.conf)..."
 mkdir -p "${PG_CONF_DIR}/conf.d"
 cat > "${PG_CONF_DIR}/conf.d/99-companybrain.conf" <<EOF
-# Managed by Company Brain setup-postgres.sh (CB-09)
-# Bind only to loopback and LXC 3 internal Proxmox bridge IP.
-listen_addresses = 'localhost,${LXC3_IP}'
+# Managed by Company Brain setup-postgres.sh (CB-09 / CB-20)
+# Listen on all interfaces (*) so PostgreSQL binds cleanly at boot even before
+# LXC DHCP assigns eth0's IP; pg_hba.conf strictly limits access to LXC 2.
+listen_addresses = '*'
 port = 5432
 password_encryption = 'scram-sha-256'
 
