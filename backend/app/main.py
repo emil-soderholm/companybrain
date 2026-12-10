@@ -5,6 +5,7 @@ Track B Owner: Neea
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from app.routers import customers
 
 from app.config import get_settings
 
@@ -26,6 +27,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(customers.router, prefix="/api")
 
 @app.get("/api/health", tags=["health"])
 def health_check() -> dict[str, str]:
