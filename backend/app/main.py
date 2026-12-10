@@ -5,9 +5,9 @@ Track B Owner: Neea
 
 from fastapi import FastAPI, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from app.routers import customers
 
 from app.config import get_settings
+from app.routers import customers, laptops
 from app.services.database import check_database_connection
 
 app = FastAPI(
@@ -29,6 +29,7 @@ app.add_middleware(
 )
 
 app.include_router(customers.router, prefix="/api")
+app.include_router(laptops.router, prefix="/api")
 
 @app.get(
     "/api/health",
