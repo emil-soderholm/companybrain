@@ -1,0 +1,49 @@
+// Määrittelee backendin palauttamien tietojen TypeScript-tyypit.
+// Samoja tietotyyppejä käytetään selain- ja työpöytäsovelluksessa.
+
+export interface HealthResponse {
+  status: string;
+  service: string;
+  database: string;
+}
+
+export interface CustomerSummary {
+  customer_id: string;
+  organisation_name: string;
+  support_email: string;
+  site: string;
+}
+
+export interface CustomerSearchResponse {
+  items: CustomerSummary[];
+  count: number;
+}
+
+export interface LaptopSummary {
+  device_id: string;
+  customer_id: string;
+  organisation_name: string;
+  manufacturer: string;
+  model: string;
+  serial_number: string;
+  operating_system: string;
+  site: string;
+  status: string;
+}
+
+export interface LaptopSearchResponse {
+  items: LaptopSummary[];
+  count: number;
+}
+
+export interface LinkedTicketSummary {
+  ticket_id: string;
+  opened_at: string;
+  title: string;
+  status: string;
+  resolution: string | null;
+}
+
+export interface LaptopDetails extends LaptopSummary {
+  tickets: LinkedTicketSummary[];
+}
