@@ -3,8 +3,8 @@
 import psycopg
 from fastapi import APIRouter, HTTPException, Query, status
 
-from app.schemas.laptops import LaptopSearchResponse
-from app.services.laptops import search_laptops
+from app.schemas.laptops import LaptopDetails, LaptopSearchResponse
+from app.services.laptops import get_laptop_details, search_laptops
 
 
 router = APIRouter(
@@ -54,3 +54,34 @@ def get_laptops(
         items=laptops,
         count=len(laptops),
     )
+
+@router.get(
+    "/{device_id}",
+    response_model=LaptopDetails,
+    summary="Get laptop details",
+    responses={
+        404: {
+            "description": "Laptop was not found",
+        },
+        503: {
+            "description": "PostgreSQL is unavailable",
+        },
+    },
+)
+def get_laptop(device_id: str) -> LaptopDetails:
+    """Return a laptop, its owning customer, and linked tickets."""
+    try:
+        laptop = get_laptop_details(device_id)
+    except psycopg.Error as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Laptop data is temporarily unavailable.",
+        ) from error
+
+    if laptop is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Laptop not found.",
+        )
+
+    return LaptopDetails.model_validate(laptop)
