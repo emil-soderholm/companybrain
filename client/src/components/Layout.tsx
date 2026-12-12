@@ -7,7 +7,7 @@ type LayoutProps = {
 
 export default function Layout({ sidebar, children }: LayoutProps) {
   return (
-    <div className="flex min-h-screen bg-stone-50 text-slate-900">
+    <div className="flex min-h-screen flex-col bg-stone-50 text-slate-900 max-sm:[&>aside]:w-full sm:flex-row">
       {sidebar}
 
       <main className="flex-1 p-8">
