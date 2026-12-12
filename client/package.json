@@ -9,7 +9,8 @@
     "build:web": "tsc -b && vite build",
     "preview": "vite preview",
     "desktop:dev": "electron .",
-    "build:desktop": "npm run build:web && electron ."
+    "build:desktop": "npm run build:web && electron .",
+    "package:win": "set \"VITE_API_BASE_URL=/api\" && npm run build:web && electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
     "react": "^18.3.1",
@@ -23,9 +24,35 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
     "electron": "^45.6.1",
+    "electron-builder": "26.18.0",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.6.3",
     "vite": "^6.0.0"
+  },
+  "build": {
+    "appId": "com.emberislandit.companybrain",
+    "productName": "Company Brain",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/main.cjs",
+      "electron/preload.cjs",
+      "!dist/**/{.env*,*.env,*.env.*,*.key,*.pem,*.crt,*.pfx,*.p12,.npmrc,credentials*,*.tmp,*.log,*.map}"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "createStartMenuShortcut": true,
+      "createDesktopShortcut": true
+    }
   },
   "allowScripts": {
     "electron@33.4.11": true,

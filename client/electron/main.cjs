@@ -17,7 +17,11 @@ function getApiBaseUrl(value) {
   if (!/^https?:\/\/[^\s/@?#\\]+\/api\/?$/.test(rawUrl)) return null;
 
   const url = URL.parse(rawUrl);
+// Sallii HTTP-yhteyden palvelimeen.
+
+  const isCourseApiUrl = rawUrl === "http://vamk.net:33019/api";
   if (!url || (url.protocol !== "https:"
+    && !isCourseApiUrl
     && (app.isPackaged || !loopbackHosts.has(url.hostname)))) {
     return null;
   }
