@@ -96,7 +96,7 @@ The client validates responses, reports failures as `ApiError`, and supports can
 
 #### Configuration
 
-See [`client/.env.example`](client/.env.example). `VITE_API_BASE_URL` defaults to `/api`. Set `COMPANYBRAIN_API_BASE_URL` in the environment that launches Electron, using a URL ending in `/api`. HTTP is limited to unpackaged loopback development. Other destinations require trusted HTTPS.
+See [`client/.env.example`](client/.env.example). `VITE_API_BASE_URL` defaults to `/api`. Set `COMPANYBRAIN_API_BASE_URL` in the environment that launches Electron, using a URL ending in `/api`. Remote destinations require trusted HTTPS, with the temporary course project exception documented below. Unpackaged loopback development supports HTTP.
 
 With the local backend running, launch from `client/`. Both examples clear `ELECTRON_START_URL` so Electron loads the local build.
 
@@ -117,7 +117,25 @@ COMPANYBRAIN_API_BASE_URL=http://127.0.0.1:8000/api npm run build:desktop
 
 #### Testing
 
-Local integration tests passed against FastAPI and seeded PostgreSQL in a browser and in both Electron modes. Production Nginx, trusted HTTPS, and packaged Electron remain unverified. The UI pages have yet to call the client.
+Local integration tests passed against FastAPI and seeded PostgreSQL in web and Electron. The Devices view uses the shared API client. The Windows installer and installed application launch have been tested successfully. The packaged executable passed the health check, device search and device details against the course HTTP endpoint. Production Nginx deployment and trusted HTTPS remain unverified.
+
+### Windows packaging
+
+From the repository root in Windows Command Prompt, build the x64 installer.
+
+```bat
+cd client
+npm ci
+npm run package:win
+```
+
+The installer is written to `client/release/` as `Company Brain Setup <version>.exe`. Run it to install Company Brain, then launch the app from the Start menu or desktop shortcut.
+
+To configure shortcut launches, open **Edit environment variables for your account** from the Windows Start menu and add a user variable named `COMPANYBRAIN_API_BASE_URL`. Set it to the API URL provided by your administrator. Close and reopen Company Brain after changing the value. If Windows shortcuts still use the old value, sign out and back in.
+
+Packaged Electron requires a trusted HTTPS URL ending in `/api`. The temporary course project exception is exactly `http://vamk.net:33019/api`. Set it explicitly to use the course server. HTTP traffic to that endpoint is unencrypted.
+
+The current installer is unsigned.
 
 ## Documentation & Planning
 
