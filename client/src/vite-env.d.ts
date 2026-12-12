@@ -1,0 +1,41 @@
+/// <reference types="vite/client" />
+
+// Määrittelee API-ympäristömuuttujien ja Electronin preload-sillan tyypit.
+// Mahdollistaa niiden käytön TypeScript-koodissa.
+
+interface ImportMetaEnv {
+  readonly VITE_API_BASE_URL?: string;
+}
+
+type CompanyBrainResult<T> =
+  | { kind: "success"; status: number; data: T }
+  | { kind: "http-error"; status: number; data: unknown }
+  | {
+      kind: "transport-error";
+      status?: number;
+      error: {
+        kind: "network" | "cancelled" | "timeout" | "invalid-response";
+        message: string;
+      };
+    };
+
+interface CompanyBrainAPI {
+  getHealth(requestId: string): Promise<CompanyBrainResult<import("./api/types").HealthResponse>>;
+  searchCustomers(
+    requestId: string,
+    query: string,
+  ): Promise<CompanyBrainResult<import("./api/types").CustomerSearchResponse>>;
+  searchLaptops(
+    requestId: string,
+    query: string,
+  ): Promise<CompanyBrainResult<import("./api/types").LaptopSearchResponse>>;
+  getLaptopDetails(
+    requestId: string,
+    deviceId: string,
+  ): Promise<CompanyBrainResult<import("./api/types").LaptopDetails>>;
+  cancelRequest(requestId: string): void;
+}
+
+interface Window {
+  readonly companyBrainAPI?: CompanyBrainAPI;
+}

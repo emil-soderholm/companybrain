@@ -79,10 +79,45 @@ npm run dev
 
 # Build static web bundle for LXC 1 Nginx
 npm run build:web
-
-# Build the web UI and launch Electron with dist/index.html
-npm run build:desktop
 ```
+
+### Shared API client
+
+The [shared API client](client/src/api/client.ts) provides four functions for web and Electron.
+
+- `getHealth()`
+- `searchCustomers(query)`
+- `searchLaptops(query)`
+- `getLaptopDetails(deviceId)`
+
+Browser requests, including Electron in Vite mode, use the Vite or Nginx proxy. The local Electron build uses a restricted preload and IPC bridge.
+
+The client validates responses, reports failures as `ApiError`, and supports cancellation with an optional `AbortSignal`. The 10-second timeout covers the request and response body.
+
+#### Configuration
+
+See [`client/.env.example`](client/.env.example). `VITE_API_BASE_URL` defaults to `/api`. Set `COMPANYBRAIN_API_BASE_URL` in the environment that launches Electron, using a URL ending in `/api`. HTTP is limited to unpackaged loopback development. Other destinations require trusted HTTPS.
+
+With the local backend running, launch from `client/`. Both examples clear `ELECTRON_START_URL` so Electron loads the local build.
+
+**PowerShell**
+
+```powershell
+Remove-Item Env:ELECTRON_START_URL -ErrorAction SilentlyContinue
+$env:COMPANYBRAIN_API_BASE_URL = "http://127.0.0.1:8000/api"
+npm.cmd run build:desktop
+```
+
+**Bash**
+
+```bash
+unset ELECTRON_START_URL
+COMPANYBRAIN_API_BASE_URL=http://127.0.0.1:8000/api npm run build:desktop
+```
+
+#### Testing
+
+Local integration tests passed against FastAPI and seeded PostgreSQL in a browser and in both Electron modes. Production Nginx, trusted HTTPS, and packaged Electron remain unverified. The UI pages have yet to call the client.
 
 ## Documentation & Planning
 
