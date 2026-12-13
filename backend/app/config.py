@@ -52,6 +52,21 @@ class Settings(BaseSettings):
         validation_alias="LLM_API_KEY",
     )
 
+    llm_model: str = Field(
+        default="gemini-2.5-flash",
+        validation_alias="LLM_MODEL",
+    )
+
+    openai_base_url: str = Field(
+        default="https://api.openai.com/v1",
+        validation_alias="OPENAI_BASE_URL",
+    )
+
+    llm_timeout_seconds: float = Field(
+        default=45.0,
+        validation_alias="LLM_TIMEOUT_SECONDS",
+    )
+
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
         env_file_encoding="utf-8",

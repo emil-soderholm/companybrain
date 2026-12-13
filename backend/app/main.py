@@ -7,7 +7,7 @@ from fastapi import FastAPI, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.routers import agreements, customers, guides, laptops, loan_inventory, tickets
+from app.routers import agreements, ask, customers, guides, laptops, loan_inventory, tickets
 from app.services.database import check_database_connection
 
 app = FastAPI(
@@ -34,6 +34,7 @@ app.include_router(tickets.router, prefix="/api")
 app.include_router(agreements.router, prefix="/api")
 app.include_router(loan_inventory.router, prefix="/api")
 app.include_router(guides.router, prefix="/api")
+app.include_router(ask.router, prefix="/api")
 
 @app.get(
     "/api/health",
@@ -65,5 +66,4 @@ def health_check(response: Response) -> dict[str, str]:
     }
 
 
-# TODO(CB-17): Register RAG router under /api:
-#   - app.include_router(ask.router, prefix="/api")
+
