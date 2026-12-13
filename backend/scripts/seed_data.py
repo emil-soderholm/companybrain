@@ -22,17 +22,32 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-# Skripti lataa kaiken mallidatan (CSV, JSON, PDF, Markdown, teksti) idempotentisti
-# PostgreSQL-tietokantaan yhdessä transaktiossa. Tämän ansiosta skriptin voi ajaa
-# toistuvasti ilman duplikaatteja sekä kehityksessä että LXC 3 -tuotantokannassa.
+# ==============================================================================
+# SUOMENKIELINEN SELITYS — Mallidatan tarkistus ja lataus tietokantaan
+# ==============================================================================
+# Mitä tämä tiedosto tekee?
+#   Lukee kaikki `data/`-kansion mallitiedostot (CSV, JSON, PDF, Markdown, txt)
+#   ja vie ne PostgreSQL-tietokantaan puhtaassa muodossa.
+#
+# Miksi ratkaisu on tehty näin?
+#   1) Ajon voi toistaa milloin vain ("idempotentti upsert"): jos rivi on jo
+#      kannassa (`ON CONFLICT`), se vain päivitetään — duplikaatteja ei synny.
+#   2) Koko ajo suoritetaan yhden tietokantatapahtuman (`transaction`) sisällä:
+#      jos yksikin tiedosto kaatuu, kaikki muutokset perutaan eikä kanta jää rikki.
+#   3) Ohjeet ja PDF-sopimukset pilkotaan valmiiksi pieniksi paloiksi (`document_chunks`),
+#      jotta RAG/AI ja tekstihaku toimivat heti ilman erillistä käsittelyä.
+# ==============================================================================
+
+# Polkuvakioiden laskenta suhteessa tähän tiedostoon (`seed_data.py`),
+# jotta polut toimivat oikein ajipa skriptin mistä tahansa kansiosta.
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA_DIR = REPO_ROOT / "data"
 DEFAULT_SCHEMA_PATH = REPO_ROOT / "backend" / "sql" / "schema.sql"
 DEFAULT_ENV_PATH = REPO_ROOT / "backend" / ".env"
 DEFAULT_DATABASE_URL = "postgresql://companybrain:changeme@localhost:5432/companybrain"
 
-# Täydellinen tarkistuslista vaadituista 19 mallitiedostosta, jotta --check-ajo paljastaa
-# puuttuvat tiedostot ennen tietokantayhteyden avaamista.
+# Lista kaikista 19 tiedostosta, joiden pitää löytyä `data/`-kansiosta.
+# `--check`-komento tarkistaa tämän listan ennen kuin tietokantaan edes kosketaan.
 EXPECTED_FILES = [
     "README.md",
     "data/customers.csv",
@@ -55,14 +70,16 @@ EXPECTED_FILES = [
     "optional/shift-handover-2026-11-20.txt",
 ]
 
-# PDF-sopimusten tunnetut väliotsikot, joiden perusteella pypdf:n raakateksti pilkotaan
-# siisteiksi RAG-hakupaloiksi (chunk).
+# Nämä ovat PDF-sopimuksissa esiintyvät vakio-otsikot. Niiden avulla pypdf:n
+# tuottama raaka teksti osataan katkaista siisteihin osioihin AI-hakua varten.
 AGREEMENT_KNOWN_HEADINGS = {
     "Staffed support hours",
     "Loan laptop coverage",
     "After-hours handling",
 }
 
+# Sopimus-PDF:ien alussa olevat tunnus- ja voimassaolorivit kerätään erilliseksi
+# "Agreement details" -osioksi tunnistamalla rivin alku näistä sanoista.
 AGREEMENT_METADATA_PREFIXES = (
     "Agreement ID",
     "Customer",
@@ -73,7 +90,8 @@ AGREEMENT_METADATA_PREFIXES = (
 )
 
 
-# Vakioitu tietue yhdelle hakupalalle ennen kantaan tallennusta (käytetään ohjeille, sopimuksille ja muistioille).
+# Yksinkertainen tietopaketti yhdelle hakupalalle ennen kuin se viedään `document_chunks`-tauluun.
+# `frozen=True` tarkoittaa, ettei olion arvoja voi vahingossa muuttaa luonnin jälkeen.
 @dataclass(frozen=True)
 class ChunkRecord:
     """Normalized passage stored in document_chunks for Full-Text Search and RAG."""
@@ -94,8 +112,10 @@ class ChunkRecord:
 
 def resolve_data_dir(cli_data_dir: str | None = None) -> Path:
     """Resolve sample data directory from CLI arg, SAMPLE_DATA_DIR, or repo default."""
-    # Prioriteettijärjestys: komentoriviparametri > SAMPLE_DATA_DIR-ympäristömuuttuja > repon data/.
-    # Suhteellinen ympäristömuuttuja (esim. ../data) tulkitaan suhteessa backend/-hakemistoon.
+    # Etsii mallidatakansion järjestyksessä:
+    #   1) Komentorivillä annettu `--data-dir`
+    #   2) Ympäristömuuttuja `SAMPLE_DATA_DIR` (esim. `../data` tulkitaan suhteessa backendiin)
+    #   3) Oletus: repon juuren `data/`-kansio.
     if cli_data_dir:
         return Path(cli_data_dir).resolve()
     env_dir = os.getenv("SAMPLE_DATA_DIR")
@@ -109,6 +129,8 @@ def resolve_data_dir(cli_data_dir: str | None = None) -> Path:
 
 def check_sample_data(data_dir: Path) -> bool:
     """Verify all expected sample data files exist before database seeding."""
+    # Käy läpi EXPECTED_FILES-listan ja ilmoittaa selvästi mitkä tiedostot puuttuvat.
+    # Näin syy löytyy heti jos polku on väärin tai joku tiedosto jäi kopioimatta.
     missing = [rel for rel in EXPECTED_FILES if not (data_dir / rel).is_file()]
     if missing:
         print(f"Missing {len(missing)} sample file(s) under {data_dir}:")
@@ -121,6 +143,8 @@ def check_sample_data(data_dir: Path) -> bool:
 
 def parse_optional_date(value: Any) -> date | None:
     """Parse an ISO YYYY-MM-DD string or datetime.date into a date object."""
+    # Ohjeiden frontmatterissa voi olla valmiita `date`-olioita, tekstiä ("2026-11-16")
+    # tai tyhjä arvo (esim. julkaisemattoman luonnoksen `effective_from` puuttuu -> None).
     if value is None or value == "":
         return None
     if isinstance(value, datetime):
@@ -132,13 +156,15 @@ def parse_optional_date(value: Any) -> date | None:
 
 def split_markdown_sections(body_markdown: str, fallback_title: str) -> list[tuple[str, str]]:
     """Split a Markdown document into (section_title, content) pairs by ## headings."""
-    # Kurssin RAG-ohjeistuksen mukaisesti pitkät Markdown-oppaat pilkotaan ##-alaotsikoiden
-    # kohdalta erillisiksi hakupaloiksi, jotta FTS/RAG palauttaa vain oleellisen osion.
-    # Pääotsikko (# ...) ohitetaan koska dokumentin nimi tallennetaan document_title-sarakkeeseen.
+    # Pilkkoo yhden Markdown-ohjeen palasiksi jokaisen `##`-alaotsikon kohdalta.
+    # Miksi: kun AI hakee tietoa (RAG), sille ei tarvitse antaa koko pitkää ohjetta,
+    # vaan täsmälleen oikea alaosio (esim. pelkkä "Pickup and return" -kappale).
+    # `#`-pääotsikkorivi ohitetaan, koska ohjeen nimi tallennetaan erikseen document_titleen.
     sections: list[tuple[str, str]] = []
     current_heading: str | None = None
     buffer: list[str] = []
 
+    # Apufunktio tallentaa tähän mennessä kerätyt tekstirivit valmiiksi osioksi, jos tekstiä on.
     def flush() -> None:
         text = "\n".join(buffer).strip()
         if text:
@@ -162,9 +188,11 @@ def split_markdown_sections(body_markdown: str, fallback_title: str) -> list[tup
 
 def split_agreement_sections(extracted_text: str) -> list[tuple[str, str]]:
     """Split extracted agreement PDF text into clean RAG sections."""
-    # Sopimus-PDF:issä ei ole Markdown-otsikoita, joten erottelemme alun metatietorivit
-    # ja tunnistamme väliotsikot tunnettujen otsikoiden sekä typografisten vihjeiden avulla.
-    # Toistuvat sivuotsikot ja alatunnisteet (esim. "AGR-002-2026B / 1") suodatetaan pois hakukohinana.
+    # PDF-tiedostoissa ei ole `##`-otsikoita kuten Markdownissa, joten tämä funktio
+    # lukee PDF:n rivit ylhäältä alas ja tekee kolme asiaa:
+    #   1) Poistaa toistuvan sivuotsikko-/alatunnistehälyn ("EMBER ISLAND IT SERVICES", "AGR-... / 1").
+    #   2) Kerää alun metatiedot ("Valid from", "Support plan"...) omaksi "Agreement details" -paloikseen.
+    #   3) Tunnistaa väliotsikot (esim. "Loan laptop coverage") ja yhdistää niiden alle kuuluvan tekstin.
     metadata_lines: list[str] = []
     sections: list[tuple[str, str]] = []
     current_heading: str | None = None
@@ -221,8 +249,10 @@ def split_agreement_sections(extracted_text: str) -> list[tuple[str, str]]:
 
 def parse_shift_handover(path: Path) -> dict[str, Any]:
     """Parse a shift handover text file into structured columns."""
-    # Vuoronvaihtomuistiot ovat vapaamuotoisempia tekstitiedostoja: ensimmäiseltä riviltä
-    # luetaan aikaleima ja aikavyöhyke (Europe/Helsinki) ja seuraavalta riviltä tiketti-/asiakas-/laite-ID:t.
+    # Lukee vuoronvaihtomuistion (esim. shift-handover-2026-11-20.txt) kolmiosaisen rakenteen:
+    #   Rivi 1: päiväys, kellonaika ja aikavyöhyke (esim. "20 November 2026, 17:55 Europe/Helsinki")
+    #   Rivi 2: tiketti-, asiakas- ja laitetunnus |-merkeillä eroteltuna (HD-230 | CUST-002 | LT-1042)
+    #   Loput:  varsinainen päivystäjän muistiinpanoteksti.
     raw_text = path.read_text(encoding="utf-8").strip()
     lines = [line.strip() for line in raw_text.splitlines()]
 
@@ -279,8 +309,10 @@ def upsert_document_chunks(
     chunks: list[ChunkRecord],
 ) -> int:
     """Upsert all chunks for a document revision and remove any stale tail chunks."""
-    # Idempotentti päivitys: olemassa olevat palat päivitetään ON CONFLICT -lauseella ja
-    # lopuksi poistetaan ylimääräiset vanhat palat (chunk_index >= len(chunks)), jos ohje on lyhentynyt.
+    # "Upsert" = Insert + Update: jos hakupala (esim. GUIDE-101 v2.0 osa 0) on jo kannassa,
+    # sen sisältö päivitetään. Jos sitä ei ole, se lisätään uutena.
+    # Lopuksi DELETE poistaa ylimääräiset vanhat palat (`chunk_index >= len(chunks)`),
+    # jos dokumentti on päivityksessä lyhentynyt aiempaa harvempaan osioon.
     for chunk in chunks:
         cur.execute(
             """
@@ -332,7 +364,9 @@ def upsert_document_chunks(
 
 def seed_customers(cur: Any, data_dir: Path) -> int:
     """Parse data/customers.csv and upsert into customers table."""
-    # utf-8-sig poistaa mahdollisen Excel/Windows BOM -merkin CSV-tiedoston alusta automaattisesti.
+    # Lukee `customers.csv`:n ja vie asiakkaat `customers`-tauluun.
+    # `utf-8-sig` poistaa automaattisesti piilotetun BOM-merkin, jonka Excel joskus lisää CSV:n alkuun.
+    # `.strip()` siivoaa ylimääräiset välilyönnit arvojen ympäriltä.
     csv_path = data_dir / "data" / "customers.csv"
     count = 0
     with csv_path.open("r", encoding="utf-8-sig", newline="") as handle:
@@ -360,6 +394,8 @@ def seed_customers(cur: Any, data_dir: Path) -> int:
 
 def seed_laptops(cur: Any, data_dir: Path) -> int:
     """Parse data/laptops.csv and upsert into laptops table."""
+    # Lukee `laptops.csv`:n ja vie kaikki kannettavat `laptops`-tauluun.
+    # Tämä täytyy ajaa vasta asiakkaiden jälkeen, koska jokainen kone viittaa customer_id:hen.
     csv_path = data_dir / "data" / "laptops.csv"
     count = 0
     with csv_path.open("r", encoding="utf-8-sig", newline="") as handle:
@@ -398,8 +434,10 @@ def seed_laptops(cur: Any, data_dir: Path) -> int:
 
 def seed_tickets(cur: Any, data_dir: Path) -> int:
     """Parse data/support-tickets.json (preserving null device_id and resolution)."""
-    # Tärkeä yksityiskohta: JSON:issa null-arvoina olevat device_id (esim. HD-210) ja resolution
-    # säilytetään eksplisiittisesti None -> NULL -muodossa eikä muuteta tyhjiksi merkkijonoiksi.
+    # Lukee `support-tickets.json`-tiedoston.
+    # Tärkeä yksityiskohta: kaikilla tiketeillä ei ole kannettavaa (esim. HD-210 on tilitiketti),
+    # eikä avoimilla tiketeillä ole ratkaisutekstiä (`resolution`). Ne jätetään `None`:ksi
+    # eli tietokannassa `NULL`:ksi — ei tyhjäksi tekstiksi `""`, joka rikkoisi vierasavaimen!
     json_path = data_dir / "data" / "support-tickets.json"
     tickets = json.loads(json_path.read_text(encoding="utf-8"))
     count = 0
@@ -440,6 +478,8 @@ def seed_tickets(cur: Any, data_dir: Path) -> int:
 
 def extract_pdf_text(pdf_path: Path) -> str:
     """Extract UTF-8 text from all pages of a PDF using pypdf."""
+    # Avaa PDF-tiedoston `pypdf`-kirjastolla, lukee tekstin jokaiselta sivulta
+    # ja yhdistää sivut yhdeksi siistiksi merkkijonoksi.
     from pypdf import PdfReader
 
     reader = PdfReader(str(pdf_path))
@@ -449,8 +489,10 @@ def extract_pdf_text(pdf_path: Path) -> str:
 
 def seed_agreements(cur: Any, data_dir: Path) -> tuple[int, int]:
     """Load agreement-index.csv, raw PDF BYTEA, pypdf text, and agreement chunks."""
-    # Jokaisesta sopimuksesta tallennetaan sekä alkuperäinen binäärinen PDF (suoraa latausta varten)
-    # että pypdf:llä purettu teksti ja osioihin pilkotut chunkit RAG-hakua varten.
+    # Käy läpi `agreement-index.csv`:n ja tekee jokaisesta sopimuksesta kaksi asiaa:
+    #   1) Tallentaa sekä alkuperäisen PDF-tiedoston tavut (`pdf_bytes`) että puretun tekstin
+    #      `agreements`-tauluun, jotta Open PDF -nappi ja tekstihaku molemmat toimivat.
+    #   2) Pilkkoo PDF:n tekstin RAG-osioiksi (`document_chunks`), jotta AI löytää sopimusehdot.
     csv_path = data_dir / "data" / "agreement-index.csv"
     agreement_count = 0
     chunk_count = 0
@@ -533,13 +575,16 @@ def seed_guides(cur: Any, data_dir: Path) -> tuple[int, int]:
     import frontmatter
 
     guides_root = data_dir / "guides"
-    # Ohitetaan pistetiedostot (erityisesti macOS:n luomat binääriset ._* -tiedostot), jottei
-    # frontmatter.load() kaadu UnicodeDecodeError-virheeseen tiedonsiirron jälkeen.
+    # Etsii kaikki `.md`-ohjetiedostot kansioista `current/`, `archive/` ja `drafts/`.
+    # `not p.name.startswith(".")` on tärkeä macOS-suoja: Mac luo joskus tiedostonsiirrossa
+    # binäärisiä `._*.md`-metatiedostoja, joihin `frontmatter.load()` kaatuisi muuten!
     guide_paths = [p for p in sorted(guides_root.rglob("*.md")) if not p.name.startswith(".")]
     guide_count = 0
     chunk_count = 0
 
     for md_path in guide_paths:
+        # Jokaisen .md-tiedoston alussa on "--- ... ---" YAML-lohko (id, title, version, status...).
+        # `python-frontmatter` erottelee metatiedot (`post.metadata`) ja ohjeen tekstin (`post.content`).
         post = frontmatter.load(str(md_path))
         meta = post.metadata
         guide_id = str(meta["id"]).strip()
@@ -584,6 +629,8 @@ def seed_guides(cur: Any, data_dir: Path) -> tuple[int, int]:
         )
         guide_count += 1
 
+        # Pilkotaan ohje myös `##`-alaotsikoittain `document_chunks`-tauluun, jotta AI
+        # osaa viitata tarkkaan osioon ja versioon (linkki: `/guides/GUIDE-101?version=2.0`).
         sections = split_markdown_sections(body_markdown, fallback_title=title)
         chunks = [
             ChunkRecord(
@@ -609,6 +656,9 @@ def seed_guides(cur: Any, data_dir: Path) -> tuple[int, int]:
 
 def seed_optional(cur: Any, data_dir: Path) -> tuple[int, int, int]:
     """Load optional/loan-inventory.csv and optional/shift-handover-*.txt files."""
+    # Lataa valinnaiset lisätiedot `data/optional/`-kansiosta:
+    #   1) Lainakoneiden varastotilanteen (`loan-inventory.csv` -> `loan_inventory`)
+    #   2) Vuoronvaihtomuistiot (`shift-handover-*.txt` -> `shift_handovers` + RAG-hakupalat).
     optional_dir = data_dir / "optional"
     inventory_count = 0
     handover_count = 0
@@ -696,9 +746,10 @@ def seed_all(database_url: str, data_dir: Path, apply_schema: bool = False) -> d
     """Run the complete seeding pipeline inside a single PostgreSQL transaction."""
     import psycopg
 
-    # Koko tuonti ajetaan yhdessä transaktiossa (conn.transaction()) ja tiukassa viite-eheysjärjestyksessä
-    # (customers -> laptops -> tickets/agreements -> guides -> optional), jotta osittainen virhe
-    # peruu kaiken eikä tietokanta jää rikkinäiseen välitilaan.
+    # Ajaa koko latauksen yhden SQL-transaktion (`with conn.transaction()`) sisällä.
+    # Miksi järjestys on tarkka (customers -> laptops -> tickets/agreements -> guides -> optional)?
+    #   Vierasaivainten takia asiakkaat täytyy olla kannassa ennen laitteita, ja laitteet
+    #   ennen tikettejä. Jos mikään vaihe epäonnistuu, transaktio peruu kaiken siististi!
     with psycopg.connect(database_url) as conn:
         with conn.transaction():
             with conn.cursor() as cur:
@@ -725,6 +776,11 @@ def seed_all(database_url: str, data_dir: Path, apply_schema: bool = False) -> d
 
 
 def main() -> int:
+    # Komentoriviparametrit tekevät skriptistä joustavan eri tilanteisiin:
+    #   --check         = tarkistaa vain että 19 tiedostoa löytyy (ei tarvita tietokantaa)
+    #   --apply-schema  = ajaa schema.sql:n ensin tyhjään kantaan (kätevä Proxmox-asennuksessa)
+    #   --data-dir      = vaihtoehtoinen polku mallidataan
+    #   --database-url  = suora PostgreSQL-yhteysosoite
     parser = argparse.ArgumentParser(description="Seed Company Brain PostgreSQL database.")
     parser.add_argument(
         "--check",
@@ -748,8 +804,8 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    # --check-tilassa ei lueta .env-tiedostoa eikä tarvita psycopg/dotenv-riippuvuuksia, joten
-    # tiedostopaketin tarkistus onnistuu pelkällä Pythonin vakiokirjastolla myös ilman venviä.
+    # `--check`-tilassa emme koske `.env`-tiedostoon emmekä tuo `dotenv`/`psycopg`-kirjastoja,
+    # jotta tiedostojen olemassaolon voi tarkistaa pelkällä Pythonilla ilman venv-asennustakin.
     if not args.check and DEFAULT_ENV_PATH.is_file():
         from dotenv import load_dotenv
 
