@@ -3,6 +3,7 @@
 
 const { contextBridge, ipcRenderer } = require("electron");
 
+// Näyttää Reactille nimetyt metodit antamatta sille suoraa pääsyä ipcRendereriin.
 contextBridge.exposeInMainWorld("companyBrainAPI", {
   getHealth: (requestId) =>
     ipcRenderer.invoke("company-brain:get-health", requestId),

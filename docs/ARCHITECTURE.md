@@ -27,7 +27,7 @@ flowchart LR
 
 1. **Client Layer (Technician Workstation)**
    - **Desktop Client (Primary)**: Electron wrapper packaging the React + TypeScript + Tailwind SPA (`client/`). Communicates with LXC 1 over `/api/*`.
-   - **Web Frontend (Bonus)**: The exact same compiled React SPA (`client/dist/`) built with `VITE_API_BASE_URL=/api` and served statically by Nginx on LXC 1. Both clients share the identical backend API and PostgreSQL dataset.
+   - **Web Frontend**: The same React frontend runs in the browser and Electron. Nginx serves the web version on LXC 1, while Electron uses IPC to communicate with the backend. Both versions use the same API and PostgreSQL database. See the [frontend guide](FRONTEND.md) for setup instructions.
 2. **LXC 1 — Ingress, TLS & Reverse Proxy (`Nginx`, `harri-lamp-19`)**
    - Serves the compiled React SPA from `/var/www/companybrain` with SPA fallback (`try_files $uri $uri/ /index.html;`) and immutable `/assets/` caching.
    - Reverse-proxies `/api/*` over the internal bridge to LXC 2 (`http://10.0.3.120:8000/api/`) with `proxy_read_timeout 120s` to accommodate LLM responses on `POST /api/ask`.

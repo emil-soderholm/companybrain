@@ -8,6 +8,7 @@ export type CitationTarget =
   | { type: "ticket"; ticketId: string }
   | { type: "loan_inventory" };
 
+// Hyväksyy lähdelinkin vain, kun polku vastaa viitteen tyyppiä, tunnusta ja versiota.
 export function citationTarget(citation: AskCitation): CitationTarget | null {
   const { source_type: type, source_id: id, link } = citation;
   switch (type) {

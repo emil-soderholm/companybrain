@@ -10,7 +10,8 @@ import SupportGuides from "./pages/SupportGuides";
 type View = { section: NavSection; recordId?: string };
 
 export default function App() {
-  const [view, setView] = useState<View>({ section: "customers" });
+  const [view, setView] = useState<View>({ section: "devices" });
+  // Säilyttää viimeisimmän Ask-vastauksen myös näkymää vaihdettaessa.
   const [askResult, setAskResult] = useState<AskResult | null>(null);
 
   return (

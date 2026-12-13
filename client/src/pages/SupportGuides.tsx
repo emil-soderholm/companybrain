@@ -68,7 +68,7 @@ export default function SupportGuides() {
     setReader(null);
   }
 
-  // Peruuttaa edellisen haun ennen uuden hakusanan lähettämistä.
+  // Haku alkaa lomakkeen lähetyksestä. Uusi hakusana peruuttaa edellisen pyynnön.
   async function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!trimmedQuery) return;

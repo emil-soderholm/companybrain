@@ -74,7 +74,7 @@ export default function Devices({ initialDeviceId, onViewCustomer }: DevicesProp
     setDetails(null);
   }, []);
 
-  // Hakee valitun laitteen tarkemmat tiedot ja tukipyynnöt.
+  // Hakee laitteen ja sen tukipyynnöt. Vanha vastaus ei korvaa uutta valintaa.
   const viewDetails = useCallback(async (deviceId: string) => {
     activeDetailsRequest.current?.abort();
     const controller = new AbortController();
