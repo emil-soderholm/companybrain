@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, getLaptopDetails, searchLaptops } from "../api/client";
 import type { LaptopDetails, LaptopSummary } from "../api/types";
+import DeviceRecords, { formatStatus } from "../components/DeviceRecords";
 
 type SearchState =
   | { status: "idle" }
@@ -13,15 +14,6 @@ type DetailsState =
   | { status: "loading"; deviceId: string }
   | { status: "error"; deviceId: string; message: string }
   | { status: "complete"; deviceId: string; device: LaptopDetails };
-
-const ticketDateFormatter = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeZone: "UTC",
-});
-
-function formatStatus(status: string) {
-  return status.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase());
-}
 
 type DevicesProps = {
   initialDeviceId?: string;
@@ -303,74 +295,7 @@ export default function Devices({ initialDeviceId, onViewCustomer }: DevicesProp
               </p>
             )}
             {details.status === "complete" && (
-              <dl className="mt-4 grid gap-3 text-sm text-slate-900 @xs:grid-cols-2 @lg:grid-cols-3">
-                {([
-                  ["Device ID", details.device.device_id],
-                  ["Manufacturer", details.device.manufacturer],
-                  ["Model", details.device.model],
-                  ["Serial number", details.device.serial_number],
-                  ["Operating system", details.device.operating_system],
-                  ["Status", formatStatus(details.device.status)],
-                  ["Organisation", details.device.organisation_name],
-                  ["Customer ID", (
-                    <button
-                      type="button"
-                      onClick={() => onViewCustomer(details.device.customer_id)}
-                      aria-label={`View customer ${details.device.customer_id}`}
-                      className="font-medium text-slate-900 underline underline-offset-2 hover:text-slate-600"
-                    >
-                      {details.device.customer_id}
-                    </button>
-                  )],
-                  ["Site", details.device.site],
-                ] as const).map(([label, value]) => (
-                  <div key={label}>
-                    <dt className="text-slate-600">{label}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-
-            {details.status === "complete" && (
-              <section aria-labelledby="support-tickets-heading" className="mt-6 border-t border-stone-200 pt-4">
-                <h3 id="support-tickets-heading" className="font-semibold text-slate-900">
-                  Support tickets ({details.device.tickets.length})
-                </h3>
-                {details.device.tickets.length === 0 ? (
-                  <p className="mt-2 text-sm text-slate-600">No support tickets found.</p>
-                ) : (
-                  <ul className="mt-3 space-y-3">
-                    {details.device.tickets.map((ticket) => {
-                      const openedAt = new Date(ticket.opened_at);
-                      const openingDate = Number.isNaN(openedAt.getTime())
-                        ? "Date unavailable"
-                        : ticketDateFormatter.format(openedAt);
-
-                      return (
-                        <li key={ticket.ticket_id} className="rounded-lg border border-stone-200 bg-white p-3">
-                          <p className="text-sm text-slate-600">{ticket.ticket_id}</p>
-                          <h4 className="font-medium text-slate-900">{ticket.title}</h4>
-                          <dl className="mt-3 grid gap-3 text-sm text-slate-900 @xs:grid-cols-2">
-                            <div>
-                              <dt className="text-slate-600">Opened</dt>
-                              <dd>{openingDate}</dd>
-                            </div>
-                            <div>
-                              <dt className="text-slate-600">Status</dt>
-                              <dd>{formatStatus(ticket.status)}</dd>
-                            </div>
-                            <div className="@xs:col-span-2">
-                              <dt className="text-slate-600">Resolution</dt>
-                              <dd className="whitespace-pre-line">{ticket.resolution ?? "No resolution recorded."}</dd>
-                            </div>
-                          </dl>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
+              <DeviceRecords device={details.device} onViewCustomer={onViewCustomer} />
             )}
           </div>
         </dialog>

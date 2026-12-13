@@ -1,5 +1,5 @@
 // Näyttää asiakkaan tukisopimukset, rekisteröidyt laitteet ja tukipyynnöt.
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { getAgreementPdfUrl, openAgreementPdf } from "../api/client";
 import type { CustomerAgreementSummary, CustomerDetails } from "../api/types";
 
@@ -72,10 +72,19 @@ function AgreementPdf({ agreement }: { agreement: CustomerAgreementSummary }) {
   );
 }
 
-export default function CustomerRecords({ customer, onViewDevice }: {
+export default function CustomerRecords({ customer, onViewDevice, agreementId }: {
   customer: CustomerDetails;
   onViewDevice: (deviceId: string) => void;
+  agreementId?: string;
 }) {
+  const citedAgreement = useRef<HTMLHeadingElement>(null);
+
+  // Kohdistaa Ask-viitteen osoittamaan sopimukseen sivupaneelissa.
+  useLayoutEffect(() => {
+    citedAgreement.current?.focus();
+    citedAgreement.current?.scrollIntoView({ block: "nearest" });
+  }, [agreementId]);
+
   return (
     <>
       <RecordSection title="Support agreements" emptyMessage="No support agreements found.">
@@ -83,7 +92,13 @@ export default function CustomerRecords({ customer, onViewDevice }: {
           <li key={agreement.agreement_id} className={rowClass}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h4 className="font-medium">{agreement.title}</h4>
+                <h4
+                  ref={agreement.agreement_id === agreementId ? citedAgreement : undefined}
+                  tabIndex={agreement.agreement_id === agreementId ? -1 : undefined}
+                  className="font-medium"
+                >
+                  {agreement.title}
+                </h4>
                 <p className="text-sm text-slate-600">{agreement.agreement_id} · {agreement.support_plan}</p>
               </div>
               <span className={`rounded-full px-2 py-1 text-xs font-medium ${agreementStatusClasses[agreement.status]}`}>

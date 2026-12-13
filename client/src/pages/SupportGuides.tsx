@@ -254,7 +254,7 @@ export default function SupportGuides() {
             {reader.status === "complete" && (
               <article className="mt-4">
                 <p className="mb-4 border-b border-stone-200 pb-3 text-sm text-slate-600">
-                  {reader.guide.guide_id} · Published · v{reader.guide.version}
+                  {reader.guide.guide_id} · <span className="capitalize">{reader.guide.status}</span> · v{reader.guide.version}
                 </p>
                 <GuideMarkdown key={reader.guide.filename_slug} body={reader.guide.body_markdown} onViewGuide={viewGuide} />
               </article>

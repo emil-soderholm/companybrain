@@ -11,6 +11,7 @@ const rendererUrl = pathToFileURL(rendererPath).href;
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const requestsByRenderer = new Map();
 const requestTimeoutMs = 10_000;
+const askTimeoutMs = 60_000;
 
 function getApiBaseUrl(value) {
   const rawUrl = value?.trim() ?? "";
@@ -86,6 +87,27 @@ function transportError(kind, message, status) {
   return { kind: "transport-error", status, error: { kind, message } };
 }
 
+// Välittää vain Ask-rajapinnan tarvitsemat kentät.
+function askRequest(input) {
+  if (!input || typeof input !== "object" || typeof input.question !== "string"
+    || input.question.length > 2000) return null;
+
+  const question = input.question.trim();
+  const asOf = input.as_of;
+  if (!question || [...question].length > 1000
+    || (asOf != null && (typeof asOf !== "string" || asOf.length > 64))) return null;
+
+  return {
+    path: "ask",
+    init: {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, as_of: asOf }),
+    },
+    timeoutMs: askTimeoutMs,
+  };
+}
+
 function registerApiHandlers(apiBaseUrl) {
   const routes = {
     "company-brain:get-health": () => "health",
@@ -94,11 +116,19 @@ function registerApiHandlers(apiBaseUrl) {
     "company-brain:search-laptops": (query) => searchPath("laptops", query),
     "company-brain:get-laptop-details": (deviceId) => detailsPath("laptops", deviceId),
     "company-brain:search-guides": guideSearchPath,
-    "company-brain:get-guide-details": (guideRef) => (
-      typeof guideRef === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(guideRef)
-        ? detailsPath("guides", guideRef)
-        : null
+    "company-brain:get-guide-details": (guideRef, version) => {
+      if (typeof guideRef !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(guideRef)) return null;
+      const path = detailsPath("guides", guideRef);
+      if (version === null) return path;
+      return typeof version === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(version)
+        ? `${path}?${new URLSearchParams({ version })}`
+        : null;
+    },
+    "company-brain:ask": askRequest,
+    "company-brain:get-ticket-details": (ticketId) => (
+      typeof ticketId === "string" && /^HD-\d{1,32}$/.test(ticketId) ? `tickets/${ticketId}` : null
     ),
+    "company-brain:get-loan-inventory": () => "loan-inventory",
   };
 
   for (const [channel, getPath] of Object.entries(routes)) {
@@ -108,8 +138,8 @@ function registerApiHandlers(apiBaseUrl) {
         return transportError("invalid-response", "The API request sender is not authorized.");
       }
 
-      const apiPath = args.length === getPath.length ? getPath(...args) : null;
-      if (!isRequestId(requestId) || !apiPath || requests.has(requestId)) {
+      const route = args.length === getPath.length ? getPath(...args) : null;
+      if (!isRequestId(requestId) || !route || requests.has(requestId)) {
         return transportError("invalid-response", "Invalid API request arguments or duplicate request ID.");
       }
       if (!apiBaseUrl) {
@@ -118,12 +148,13 @@ function registerApiHandlers(apiBaseUrl) {
 
       const controller = new AbortController();
       requests.set(requestId, controller);
-      const timer = setTimeout(() => controller.abort("timeout"), requestTimeoutMs);
+      const { path, init, timeoutMs } = typeof route === "string" ? { path: route } : route;
+      const timer = setTimeout(() => controller.abort("timeout"), timeoutMs ?? requestTimeoutMs);
       let response;
 
       try {
-        response = await fetch(new URL(apiPath, apiBaseUrl), {
-          method: "GET",
+        response = await fetch(new URL(path, apiBaseUrl), {
+          ...init,
           redirect: "manual",
           signal: controller.signal,
         });
