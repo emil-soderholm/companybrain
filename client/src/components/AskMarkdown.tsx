@@ -1,4 +1,4 @@
-// Renderöi vastauksen Markdownin ja lisää painikkeet vain tunnetuille viitteille.
+// Näyttää Ask-vastauksen Markdownina ja lisää lähdepainikkeet.
 import { memo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -11,7 +11,7 @@ type MarkdownNode = {
   data?: { hProperties: { dataAskCitation: number } };
 };
 
-// Muuttaa tunnetut tekstiviitteet painikkeiksi koskematta koodiin tai Markdown-linkkeihin.
+// Muuttaa tunnetut numeroviitteet painikkeiksi koodin ja linkkien ulkopuolella.
 function linkCitations(node: MarkdownNode, indices: ReadonlySet<number>) {
   if (!node.children || ["link", "linkReference", "code", "inlineCode"].includes(node.type)) return;
 
@@ -35,14 +35,14 @@ function linkCitations(node: MarkdownNode, indices: ReadonlySet<number>) {
   });
 }
 
-// Memoisointi pitää avauspainikkeen samana, kun lähdepaneeli avautuu ja sulkeutuu.
+// Säilyttää painikkeen, jotta kohdistus voidaan palauttaa.
 const AskMarkdown = memo(function AskMarkdown({ body, extractive, indices, onCite }: {
   body: string;
   extractive: boolean;
   indices: ReadonlySet<number>;
   onCite: (index: number, trigger: HTMLButtonElement) => void;
 }) {
-  // Extractive-vastauksessa yksi rivinvaihto erottaa lähdelohkot.
+  // Erottelee extractive-vastauksen lähdetekstit kappaleiksi.
   const markdown = extractive ? body.replace(/\r?\n/g, "\n\n") : body;
 
   return (

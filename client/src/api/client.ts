@@ -1,6 +1,4 @@
-// Hoitaa käyttöliittymän ja backendin välisen API-liikenteen.
-// Valitsee selaimen tai Electronin käyttämän yhteystavan.
-// Käsittelee virheet, vastausten validoinnin ja aikakatkaisut.
+// Hoitaa API-pyynnöt, vastausten tarkistukset ja virheet.
 
 import type {
   CustomerDetails,
@@ -13,11 +11,11 @@ import type {
 } from "./types";
 import type { AskRequest, AskResponse, LoanInventoryResponse, TicketDetails } from "./askTypes";
 
-// Selaimen oletusosoite käyttää Viten tai Nginxin saman alkuperän välitystä.
+// Käyttää oletuksena Viten tai Nginxin välittämää /api-osoitetta.
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL?.trim() || "/api").replace(/\/+$/, "");
 
 const requestTimeoutMs = 10_000;
-// Kielimallin 45 sekunnin oletusraja tarvitsee lisäksi aikaa haulle ja vastaukselle.
+// Ask tarvitsee tavallista hakua pidemmän aikarajan.
 const askTimeoutMs = 60_000;
 
 type JsonRequestOptions = { init: RequestInit; timeoutMs: number };
@@ -41,7 +39,7 @@ function hasStringFields(value: unknown, fields: string[]): boolean {
   return isRecord(value) && fields.every((field) => typeof value[field] === "string");
 }
 
-// Tarkistaa listan jokaisen rivin ja sen, että lukumäärä vastaa listan pituutta.
+// Tarkistaa hakutulosten rakenteen ja lukumäärän.
 function isSearchResponse(value: unknown, isItem: (item: unknown) => boolean): boolean {
   return isRecord(value)
     && Array.isArray(value.items)
@@ -84,7 +82,7 @@ function isCustomerTicket(value: unknown): boolean {
     && (value.device_id === null || typeof value.device_id === "string");
 }
 
-// Tarkistaa myös asiakastietoihin kuuluvien listojen sisällön.
+// Tarkistaa myös asiakkaan laitteet, sopimukset ja tiketit.
 function isCustomerDetails(value: unknown): boolean {
   return isRecord(value) && isCustomerSummary(value)
     && Array.isArray(value.agreements) && value.agreements.every(isCustomerAgreement)
@@ -92,7 +90,7 @@ function isCustomerDetails(value: unknown): boolean {
     && Array.isArray(value.tickets) && value.tickets.every(isCustomerTicket);
 }
 
-// Päivämääräkenttä voi olla vastauksessa merkkijono tai null.
+// Päivämäärä voi olla merkkijono tai null.
 function isGuideVersion(value: unknown): value is Record<string, unknown> {
   return isRecord(value)
     && hasStringFields(value, ["guide_id", "version", "status", "filename_slug"])
@@ -113,7 +111,7 @@ function isGuideDetails(value: unknown): boolean {
     && Array.isArray(value.versions) && value.versions.every(isGuideVersion);
 }
 
-// Tarkistaa vastauksen rakenteen ja estää kahden eri lähteen saamasta samaa viitenumeroa.
+// Tarkistaa Ask-vastauksen ja lähdeviitteiden numerot.
 function isAskResponse(value: unknown): boolean {
   if (!isRecord(value) || !hasStringFields(value, ["answer", "provider", "model"])
     || typeof value.used_fallback !== "boolean" || !Array.isArray(value.citations)) return false;
@@ -165,7 +163,7 @@ function getErrorMessage(status: number, body: unknown): string {
   }
 }
 
-// Tarkistaa HTTP-tilan ja datan ennen kuin näkymä saa tyypitetyn vastauksen.
+// Tarkistaa HTTP-vastauksen ja palautetun datan.
 function readResponse<T>(
   status: number,
   ok: boolean,
@@ -189,7 +187,7 @@ export async function get<T>(
   return requestJson<T>(path, validate, signal);
 }
 
-// Selaimessa sama ohjain katkaisee pyynnön ja JSONin lukemisen.
+// Peruuttaa selainpyynnön myös JSONin lukemisen aikana.
 async function requestJson<T>(
   path: string,
   validate?: (body: unknown) => boolean,
@@ -244,7 +242,7 @@ async function requestJson<T>(
   }
 }
 
-// Käyttää Electronin siltaa, kun se on saatavilla. Molemmat reitit validoivat saman vastauksen.
+// Valitsee selaimen fetchin tai Electronin IPC-yhteyden.
 async function request<T>(
   getPath: () => string,
   invoke: (api: CompanyBrainAPI, requestId: string) => Promise<CompanyBrainResult<T>>,
@@ -264,7 +262,7 @@ async function request<T>(
     try {
       api.cancelRequest(requestId);
     } catch {
-      // IPC-vastaus tai pääprosessin aikakatkaisu päättää pyynnön silti.
+      // Pääprosessin aikakatkaisu toimii myös silloin, jos peruutusviesti epäonnistuu.
     }
   };
 
@@ -272,7 +270,7 @@ async function request<T>(
   try {
     const pending = invoke(api, requestId);
     signal?.addEventListener("abort", cancel, { once: true });
-    // Lähettää peruutuksen myös, jos signaali ehti laueta IPC-kutsun aikana.
+    // Peruuttaa pyynnön myös, jos signaali ehti laueta IPC-kutsun aikana.
     if (signal?.aborted) cancel();
     reply = await pending;
   } catch {
@@ -319,7 +317,7 @@ export async function searchCustomers(query: string, signal?: AbortSignal): Prom
   );
 }
 
-// Hakee asiakastiedot samalla peruutettavalla pyynnöllä selaimessa ja Electronissa.
+// Hakee asiakkaan tarkemmat tiedot.
 export async function getCustomerDetails(customerId: string, signal?: AbortSignal): Promise<CustomerDetails> {
   const id = customerId.trim();
   if (!id || id.length > 128 || id === "." || id === ".." || /[/\\%\x00-\x1f\x7f\uD800-\uDFFF]/u.test(id)) {
@@ -333,7 +331,7 @@ export async function getCustomerDetails(customerId: string, signal?: AbortSigna
   );
 }
 
-// Muodostaa PDF-osoitteen API:n perusosoitteesta ja tarkistetusta tunnisteesta.
+// Muodostaa PDF-osoitteen tarkistetusta tunnisteesta.
 export function getAgreementPdfUrl(agreementId: string): string | null {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(agreementId)) return null;
 
@@ -342,7 +340,7 @@ export function getAgreementPdfUrl(agreementId: string): string | null {
   return url.href;
 }
 
-// Pyytää Electronin pääprosessia avaamaan sopimuksen oletusselaimessa.
+// Avaa PDF:n Electronin kautta oletusselaimessa.
 export async function openAgreementPdf(agreementId: string): Promise<void> {
   const opened = await window.companyBrainAPI?.openAgreementPdf(agreementId);
   if (!opened) throw new ApiError("Could not open the agreement PDF.");
@@ -371,7 +369,7 @@ export async function getLaptopDetails(deviceId: string, signal?: AbortSignal): 
   );
 }
 
-// Tyhjä haku listaa julkaistut ohjeet ilman q-parametria.
+// Tyhjä haku palauttaa julkaistut ohjeet.
 export async function searchGuides(query: string, signal?: AbortSignal): Promise<GuideSearchResponse> {
   const term = query.trim();
   validateSearchQuery(term);
@@ -385,7 +383,7 @@ export async function searchGuides(query: string, signal?: AbortSignal): Promise
   );
 }
 
-// Ilman versiota hyväksyy julkaistun oppaan. Ask-viite voi pyytää tarkan version.
+// Hakee julkaistun ohjeen tai erikseen pyydetyn version.
 export async function getGuideDetails(guideRef: string, signal?: AbortSignal, version?: string): Promise<GuideDetails> {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(guideRef)
     || (version !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(version))) {
@@ -404,7 +402,7 @@ export async function getGuideDetails(guideRef: string, signal?: AbortSignal, ve
   return guide;
 }
 
-// Lähettää kysymyksen palvelimelle ilman mallipalvelun tunnuksia.
+// Lähettää Ask-kysymyksen backendille.
 export async function askCompanyBrain(input: AskRequest, signal?: AbortSignal): Promise<AskResponse> {
   const question = input.question.trim();
   if (!question || [...question].length > 1000) throw new ApiError("Enter a question of 1–1,000 characters.");

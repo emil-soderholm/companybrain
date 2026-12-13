@@ -1,9 +1,8 @@
-// Toimii siltana React-käyttöliittymän ja Electronin pääprosessin välillä.
-// Tarjoaa käyttöliittymälle rajatut API-toiminnot IPC:n kautta.
+// Yhdistää Reactin ja Electronin pääprosessin IPC:n kautta.
 
 const { contextBridge, ipcRenderer } = require("electron");
 
-// Näyttää Reactille nimetyt metodit antamatta sille suoraa pääsyä ipcRendereriin.
+// Tarjoaa Reactille vain sallitut toiminnot.
 contextBridge.exposeInMainWorld("companyBrainAPI", {
   getHealth: (requestId) =>
     ipcRenderer.invoke("company-brain:get-health", requestId),

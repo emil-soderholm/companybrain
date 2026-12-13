@@ -1,6 +1,4 @@
-// Käynnistää Electron-sovelluksen ja hallitsee sovellusikkunaa.
-// Vastaanottaa IPC-pyynnöt ja välittää ne backendille.
-// Tarkistaa pyyntöjen turvallisuuden ja käsittelee aikakatkaisut.
+// Luo Electron-ikkunan ja hoitaa API-pyynnöt.
 
 const { app, BrowserWindow, ipcMain, shell } = require("electron");
 const path = require("node:path");
@@ -9,7 +7,7 @@ const { pathToFileURL } = require("node:url");
 const rendererPath = path.join(__dirname, "../dist/index.html");
 const rendererUrl = pathToFileURL(rendererPath).href;
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
-// Pyyntökartta rajaa peruutuksen saman sovellusikkunan pyyntöihin.
+// Säilyttää jokaisen ikkunan omat keskeneräiset pyynnöt.
 const requestsByRenderer = new Map();
 const requestTimeoutMs = 10_000;
 const askTimeoutMs = 60_000;
@@ -19,7 +17,7 @@ function getApiBaseUrl(value) {
   if (!/^https?:\/\/[^\s/@?#\\]+\/api\/?$/.test(rawUrl)) return null;
 
   const url = URL.parse(rawUrl);
-  // HTTP sallitaan paikallisessa kehityksessä ja kurssipalvelimen täsmäosoitteella.
+  // Sallii HTTP:n vain paikallisessa kehityksessä ja kurssipalvelimen osoitteessa.
   const isCourseApiUrl = rawUrl === "http://vamk.net:33019/api";
   if (!url || (url.protocol !== "https:"
     && !isCourseApiUrl
@@ -30,7 +28,7 @@ function getApiBaseUrl(value) {
   return new URL("/api/", url.origin);
 }
 
-// Viten sivun voi avata vain paketoimattomassa sovelluksessa omalta koneelta.
+// Sallii Viten osoitteen vain paikallisessa kehityksessä.
 function getDevUrl(value) {
   if (!value) return null;
 
@@ -43,7 +41,7 @@ function getDevUrl(value) {
   return url.href;
 }
 
-// Hyväksyy IPC-kutsut vain rekisteröidystä ikkunasta ja sen omasta pääkehyksestä.
+// Tarkistaa, että IPC-pyyntö tulee omasta sovellusikkunasta.
 function getRendererRequests(event) {
   const requests = requestsByRenderer.get(event.sender);
   const frame = event.senderFrame;
@@ -64,7 +62,7 @@ function searchPath(resource, query) {
   return `${resource}?${new URLSearchParams({ q: query })}`;
 }
 
-// Rajaa IPC:n ohjehaun julkaistuihin oppaisiin.
+// Hakee vain julkaistuja ohjeita.
 function guideSearchPath(query) {
   if (typeof query !== "string" || query.length > 200 || [...query].length > 100) return null;
   const params = new URLSearchParams({ status: "published" });
@@ -72,7 +70,7 @@ function guideSearchPath(query) {
   return `guides?${params}`;
 }
 
-// Estää tunnistetta muuttamasta API-polkua myös URL:n purkamisen jälkeen.
+// Tarkistaa tunnisteen ennen API-polun muodostamista.
 function detailsPath(resource, recordId) {
   if (typeof recordId !== "string" || recordId.length > 128 || !recordId.isWellFormed()) {
     return null;
@@ -88,7 +86,7 @@ function transportError(kind, message, status) {
   return { kind: "transport-error", status, error: { kind, message } };
 }
 
-// Välittää vain Ask-rajapinnan tarvitsemat kentät.
+// Tarkistaa kysymyksen ja muodostaa POST-pyynnön.
 function askRequest(input) {
   if (!input || typeof input !== "object" || typeof input.question !== "string"
     || input.question.length > 2000) return null;
@@ -109,7 +107,7 @@ function askRequest(input) {
   };
 }
 
-// Renderer valitsee nimetyn operaation. Pääprosessi muodostaa varsinaisen API-polun.
+// Määrittelee sallitut IPC-toiminnot ja API-polut.
 function registerApiHandlers(apiBaseUrl) {
   const routes = {
     "company-brain:get-health": () => "health",
@@ -196,7 +194,7 @@ function registerApiHandlers(apiBaseUrl) {
     }
   });
 
-  // Sallii vain sopimus-PDF:n avaamisen määritetystä API-osoitteesta.
+  // Avaa sopimuksen PDF:n hyväksytystä API-osoitteesta.
   ipcMain.handle("company-brain:open-agreement-pdf", async (event, agreementId, ...args) => {
     if (!getRendererRequests(event) || !apiBaseUrl || args.length !== 0
       || typeof agreementId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(agreementId)) {
@@ -211,7 +209,7 @@ function registerApiHandlers(apiBaseUrl) {
     }
   });
 
-  // Ulkoiset ohjeviitteet avataan vain oletusselaimessa.
+  // Avaa ulkoiset ohjelinkit oletusselaimessa.
   ipcMain.handle("company-brain:open-guide-link", async (event, href, ...args) => {
     if (!getRendererRequests(event) || args.length !== 0 || typeof href !== "string"
       || href.length > 2048 || !/^https?:\/\/[^\s\\]+$/i.test(href)) return false;
@@ -228,7 +226,7 @@ function registerApiHandlers(apiBaseUrl) {
   });
 }
 
-// Vite-tila käyttää selaimen pyyntöjä. Paikallinen build saa rajatun preload-sillan.
+// Lataa Viten kehitysversion tai valmiin React-sovelluksen.
 function createWindow(devUrl) {
   const win = new BrowserWindow({
     width: 1280,

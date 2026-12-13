@@ -1,4 +1,4 @@
-// Vastaa asiakkaiden hakemisesta ja asiakastietojen näyttämisestä.
+// Hakee asiakkaita ja näyttää asiakastiedot.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, getCustomerDetails, searchCustomers } from "../api/client";
 import type { CustomerDetails, CustomerSummary } from "../api/types";
@@ -40,7 +40,7 @@ export default function Customers({ initialCustomerId, onViewDevice }: Customers
       ? search.customers.find((customer) => customer.customer_id === selectedCustomerId)
       : undefined;
 
-  // Avaa sivupaneelin, lukitsee taustan vierityksen ja hallitsee kohdistusta.
+  // Avaa sivupaneelin ja estää taustan vierittämisen.
   useLayoutEffect(() => {
     const dialog = detailsDialog.current;
     if (!detailsOpen || !dialog) return;
@@ -57,7 +57,7 @@ export default function Customers({ initialCustomerId, onViewDevice }: Customers
     };
   }, [detailsOpen]);
 
-  // Keskeyttää keskeneräiset pyynnöt sivulta poistuttaessa.
+  // Peruuttaa keskeneräiset pyynnöt näkymästä poistuttaessa.
   useEffect(() => {
     return () => {
       activeRequest.current?.abort();
@@ -67,7 +67,7 @@ export default function Customers({ initialCustomerId, onViewDevice }: Customers
     };
   }, []);
 
-  // Sulkee sivupaneelin ja palauttaa kohdistuksen alkuperäiseen painikkeeseen.
+  // Sulkee paneelin ja palauttaa kohdistuksen avauspainikkeeseen.
   function closeDetails() {
     activeDetailsRequest.current?.abort();
     activeDetailsRequest.current = null;
@@ -78,7 +78,7 @@ export default function Customers({ initialCustomerId, onViewDevice }: Customers
     setDetails(null);
   }
 
-  // Hakee valitun asiakkaan tiedot ja ohittaa vanhentuneet vastaukset.
+  // Hakee asiakkaan tiedot ja ohittaa vanhat vastaukset.
   const viewDetails = useCallback(async (customerId: string) => {
     activeDetailsRequest.current?.abort();
     const controller = new AbortController();
@@ -103,12 +103,12 @@ export default function Customers({ initialCustomerId, onViewDevice }: Customers
     }
   }, []);
 
-  // Avaa laitteen omistajan suoraan, kun Devices välittää asiakastunnuksen.
+  // Avaa Devices-näkymästä valitun asiakkaan.
   useEffect(() => {
     if (initialCustomerId) void viewDetails(initialCustomerId);
   }, [initialCustomerId, viewDetails]);
 
-  // Suorittaa asiakashaun ja keskeyttää mahdollisen aikaisemman hakupyynnön.
+  // Peruuttaa vanhan haun ja hakee asiakkaat.
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!trimmedQuery) return;

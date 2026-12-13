@@ -1,4 +1,4 @@
-// Näyttää Appin valitseman näkymän ja välittää käyttäjän valinnat takaisin Appille.
+// Näyttää sivuvalikon ja välittää näkymän valinnan Appille.
 export type NavSection = "devices" | "customers" | "guides" | "ask";
 
 const NAV_ITEMS: { id: NavSection; label: string }[] = [

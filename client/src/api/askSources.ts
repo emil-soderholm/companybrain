@@ -1,4 +1,4 @@
-// Muuntaa vain tunnetut lähdepolut sovelluksen sisäiseksi navigoinniksi.
+// Yhdistää lähdeviitteet sovelluksen tietueisiin.
 import type { AskCitation } from "./askTypes";
 
 export type CitationTarget =
@@ -8,7 +8,7 @@ export type CitationTarget =
   | { type: "ticket"; ticketId: string }
   | { type: "loan_inventory" };
 
-// Hyväksyy lähdelinkin vain, kun polku vastaa viitteen tyyppiä, tunnusta ja versiota.
+// Tarkistaa, että lähdelinkki vastaa viitattua tietuetta.
 export function citationTarget(citation: AskCitation): CitationTarget | null {
   const { source_type: type, source_id: id, link } = citation;
   switch (type) {

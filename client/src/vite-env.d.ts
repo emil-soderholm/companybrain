@@ -1,7 +1,6 @@
 /// <reference types="vite/client" />
 
-// Määrittelee API-ympäristömuuttujien ja Electronin preload-sillan tyypit.
-// Mahdollistaa niiden käytön TypeScript-koodissa.
+// Määrittelee ympäristömuuttujien ja Electron-sillan tyypit.
 
 interface ImportMetaEnv {
   readonly VITE_API_BASE_URL?: string;

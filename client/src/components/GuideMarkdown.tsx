@@ -1,4 +1,4 @@
-// Renderöi oppaan Markdownin ja ohjaa linkit turvalliseen kohteeseen.
+// Näyttää tukiohjeen Markdownina ja käsittelee linkit.
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -6,7 +6,7 @@ import remarkGfm from "remark-gfm";
 type GuideLink = { guideRef: string } | { externalUrl: string };
 const linkStyle = "text-slate-900 underline underline-offset-2 hover:text-slate-600";
 
-// Käyttää suhteellisesta Markdown-polusta vain hyväksyttyä tiedostonimeä.
+// Hyväksyy ohjeviitteeksi vain sallitun Markdown-tiedostonimen.
 function resolveLink(href: string): GuideLink | null {
   const internal = /^(?:(?:\.\.?|[a-z0-9][a-z0-9._-]*)\/)*([a-z0-9][a-z0-9._-]{0,124}\.md)$/i.exec(href);
   if (internal) return { guideRef: internal[1] };
@@ -22,7 +22,7 @@ export default function GuideMarkdown({ body, onViewGuide }: {
 }) {
   const [linkFailed, setLinkFailed] = useState(false);
 
-  // Electronin pääprosessi tarkistaa osoitteen ennen avaamista oletusselaimessa.
+  // Electron tarkistaa ulkoisen linkin ennen avaamista.
   async function openExternalLink(href: string) {
     setLinkFailed(false);
     try {
@@ -52,7 +52,7 @@ export default function GuideMarkdown({ body, onViewGuide }: {
           h3: ({ children }) => <h4>{children}</h4>,
           h4: ({ children }) => <h5>{children}</h5>,
           h5: ({ children }) => <h6>{children}</h6>,
-          // Näyttää kuvasta vain tekstin, jotta oppaan avaaminen ei lataa etäkuvaa.
+          // Näyttää kuvan vaihtoehtoisen tekstin lataamatta etäkuvaa.
           img: ({ alt }) => alt ? <span>{alt}</span> : null,
           table: ({ children }) => (
             <div className="overflow-x-auto" role="region" aria-label="Guide table" tabIndex={0}>

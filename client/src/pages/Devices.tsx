@@ -1,4 +1,4 @@
-// Vastaa laitteiden hakemisesta sekä laitetietojen ja tukipyyntöjen näyttämisestä.
+// Hakee laitteita ja näyttää niiden tiedot ja tiketit.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, getLaptopDetails, searchLaptops } from "../api/client";
 import type { LaptopDetails, LaptopSummary } from "../api/types";
@@ -35,7 +35,7 @@ export default function Devices({ initialDeviceId, onViewCustomer }: DevicesProp
   const selectedDeviceId = details?.deviceId;
   const detailsOpen = details !== null;
 
-  // Avaa sivupaneelin, lukitsee taustan vierityksen ja hallitsee kohdistusta.
+  // Avaa sivupaneelin ja estää taustan vierittämisen.
   useLayoutEffect(() => {
     const dialog = detailsDialog.current;
     if (!detailsOpen || !dialog) return;
@@ -52,7 +52,7 @@ export default function Devices({ initialDeviceId, onViewCustomer }: DevicesProp
     };
   }, [detailsOpen]);
 
-  // Keskeyttää keskeneräiset API-pyynnöt sivulta poistuttaessa.
+  // Peruuttaa keskeneräiset pyynnöt näkymästä poistuttaessa.
   useEffect(() => {
     return () => {
       activeRequest.current?.abort();
@@ -62,7 +62,7 @@ export default function Devices({ initialDeviceId, onViewCustomer }: DevicesProp
     };
   }, []);
 
-  // Sulkee sivupaneelin ja palauttaa kohdistuksen alkuperäiseen painikkeeseen.
+  // Sulkee paneelin ja palauttaa kohdistuksen avauspainikkeeseen.
   const closeDetails = useCallback(() => {
     activeDetailsRequest.current?.abort();
     activeDetailsRequest.current = null;
@@ -74,7 +74,7 @@ export default function Devices({ initialDeviceId, onViewCustomer }: DevicesProp
     setDetails(null);
   }, []);
 
-  // Hakee laitteen ja sen tukipyynnöt. Vanha vastaus ei korvaa uutta valintaa.
+  // Hakee laitteen tiedot ja ohittaa vanhat vastaukset.
   const viewDetails = useCallback(async (deviceId: string) => {
     activeDetailsRequest.current?.abort();
     const controller = new AbortController();
@@ -105,12 +105,12 @@ export default function Devices({ initialDeviceId, onViewCustomer }: DevicesProp
     }
   }, [closeDetails]);
 
-  // Avaa Customers-näkymästä valitun laitteen suoraan.
+  // Avaa Customers-näkymästä valitun laitteen.
   useEffect(() => {
     if (initialDeviceId) void viewDetails(initialDeviceId);
   }, [initialDeviceId, viewDetails]);
 
-  // Suorittaa laitehaun ja keskeyttää mahdollisen aikaisemman hakupyynnön.
+  // Peruuttaa vanhan haun ja hakee laitteet.
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!trimmedQuery) return;
