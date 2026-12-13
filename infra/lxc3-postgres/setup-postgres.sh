@@ -17,17 +17,37 @@
 #   SCHEMA_FILE="/opt/companybrain/backend/sql/schema.sql" \
 #   ./infra/lxc3-postgres/setup-postgres.sh
 #
-# --- Suomenkielinen yleiskuvaus ---
-# Tämä komentotulkkiskripti asentaa ja koventaa PostgreSQL 17 -tietokantapalvelimen
-# Proxmox LXC 3 -konttiin (harri-lamp-21). Skripti on idempotentti eli sen voi ajaa
-# turvallisesti uudelleen rikkomatta olemassa olevaa tietokantaa tai asetuksia.
+# ==============================================================================
+# SUOMENKIELINEN SELITYS — LXC 3: Tietokantapalvelimen (PostgreSQL) asennus
+# ==============================================================================
+# Mitä tämä skripti tekee?
+#   Asentaa ja säätää PostgreSQL-tietokantapalvelimen kuntoon Proxmox LXC 3
+#   -konttiin (harri-lamp-21, IP 10.0.3.121). Skriptin voi ajaa turvallisesti
+#   uudelleen vaikka useamman kerran ("idempotentti"): se ei riko vanhaa dataa.
+#
+# Mihin osaan kokonaisuutta tämä liittyy?
+#   Arkkitehtuuri on: Client -> LXC 1 (Nginx) -> LXC 2 (FastAPI) -> LXC 3 (tämä).
+#   Tässä kontissa säilytetään kaikki asiakkaat, laitteet, tiketit, PDF-sopimukset
+#   ja Markdown-ohjeet.
+#
+# Miksi näin on tehty?
+#   - Turvallisuus: tietokantaan pääsee verkon yli VAIN LXC 2 (FastAPI), ei LXC 1
+#     eikä kukaan ulkopuolinen.
+#   - Pieni muisti: kontissa on vain 512 MiB RAM, joten turhat palvelut sammutetaan
+#     ja PostgreSQL:n muistiasetukset pidetään maltillisina.
+#   - Käynnistysvarmuus: kuunteluasetus on tehty niin, ettei kanta kaadu bootissa.
+# ==============================================================================
 
-# Keskeytetään suoritus heti ensimmäiseen virheeseen (-e), kiellettyyn määrittämättömään
-# muuttujaan (-u) tai putken (-o pipefail) epäonnistumiseen, jotta vajaa asennus ei jää huomaamatta.
+# Nämä kolme vipua estävät hiljaiset virheet:
+#   -e            = pysäytä skripti heti jos jokin komento epäonnistuu
+#   -u            = virhe jos käytetään muuttujaa, jota ei ole määritelty
+#   -o pipefail   = jos putkessa (esim. komento1 | komento2) alkupää epäonnistuu,
+#                   koko rivi tulkitaan virheeksi
 set -euo pipefail
 
-# Ympäristömuuttujien oletusarvot: näin skripti toimii suoraan Group 7 -kontin IP-osoitteilla,
-# mutta arvoja voi tarvittaessa vaihtaa ajon yhteydessä ilman koodimuutoksia.
+# Oletusarvot asetuksille. Jos haluat ajaa skriptin eri IP:llä tai kannan nimellä,
+# ne voi antaa ennen komentoa ympäristömuuttujina ilman tiedoston muokkaamista.
+# Esim. ${DB_NAME:-companybrain} tarkoittaa: "käytä DB_NAME:a, tai muuten companybrain".
 DB_NAME="${DB_NAME:-companybrain}"
 DB_USER="${DB_USER:-companybrain}"
 DB_PASSWORD="${DB_PASSWORD:-}"
@@ -35,22 +55,24 @@ LXC3_IP="${LXC3_IP:-10.0.3.121}"
 LXC2_IP="${LXC2_IP:-10.0.3.120}"
 SCHEMA_FILE="${SCHEMA_FILE:-}"
 
-# Asennus muokkaa järjestelmän /etc-asetuksia ja systemd-palveluita, joten se vaatii root-oikeudet.
+# Tarkistetaan että ajaja on root-pääkäyttäjä (EUID == 0), koska vain root saa
+# asentaa ohjelmia ja muokata /etc-asetustiedostoja.
 if [[ "${EUID}" -ne 0 ]]; then
     echo "Error: run this script as root on LXC 3." >&2
     exit 1
 fi
 
-# Salasanaa ei koskaan kovakoodata skriptiin tai Git-repoon tietoturvasyistä; se pakotetaan ajon aikaiseksi syötteeksi.
+# Salasanaa ei koskaan kirjoiteta suoraan Git-tiedostoon tietoturvasyistä.
+# Skripti vaatii että salasana annetaan ajon yhteydessä DB_PASSWORD-muuttujassa.
 if [[ -z "${DB_PASSWORD}" ]]; then
     echo "Error: DB_PASSWORD environment variable must be set." >&2
     exit 1
 fi
 
 echo "[1/6] Disabling unused pre-installed LAMP services (apache2, mariadb)..."
-# Proxmoxin Debian-pohjakuvassa (harri-lamp-*) on esiasennettuna Apache ja MariaDB.
-# Ne poistetaan käytöstä heti alussa, koska kontissa on vain 512 MiB keskusmuistia
-# ja tietokantakerroksen tulee käyttää yksinomaan PostgreSQL:ää.
+# Proxmoxin valmiissa Debian-pohjassa (harri-lamp-*) tulee mukana Apache ja MariaDB.
+# Ne sammutetaan ja estetään käynnistymästä automaattisesti, koska me emme käytä niitä
+# ja kontissa on vain 512 MiB keskusmuistia — muuten ne kuluttaisivat turhaan RAMia.
 for svc in apache2 mariadb mysql; do
     if systemctl list-unit-files "${svc}.service" >/dev/null 2>&1; then
         systemctl disable --now "${svc}" >/dev/null 2>&1 || true
@@ -58,13 +80,15 @@ for svc in apache2 mariadb mysql; do
 done
 
 echo "[2/6] Installing PostgreSQL..."
-# Ei-interaktiivinen tila varmistaa, ettei apt-get pysähdy kysymään käyttäjältä valintoja.
+# DEBIAN_FRONTEND=noninteractive estää apt-get:iä jäämästä odottamaan käyttäjän
+# "Kyllä/Ei"-painallusta asennuksen aikana.
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq postgresql postgresql-client
 
-# Selvitetään dynaamisesti asennettu PostgreSQL-pääversio (esim. 17) ja klusterin nimi (main),
-# jotta polut toimivat eri Debian-julkaisuissa ilman versionumeroiden kovakoodausta.
+# Selvitetään automaattisesti, mikä PostgreSQL-versio (esim. 17) asennettiin,
+# jotta asetustiedostot menevät oikeaan kansioon (esim. /etc/postgresql/17/main)
+# eikä versionumeroa tarvitse kovakoodata skriptiin.
 PG_VER="$(pg_lsclusters --no-header | awk '{print $1; exit}')"
 PG_CLUSTER="$(pg_lsclusters --no-header | awk '{print $2; exit}')"
 PG_CONF_DIR="/etc/postgresql/${PG_VER}/${PG_CLUSTER}"
@@ -76,11 +100,19 @@ fi
 echo "Detected PostgreSQL ${PG_VER} cluster '${PG_CLUSTER}' at ${PG_CONF_DIR}"
 
 echo "[3/6] Writing drop-in configuration (${PG_CONF_DIR}/conf.d/99-companybrain.conf)..."
-# Erillinen drop-in-asetustiedosto conf.d-hakemistossa on siistimpi ja helpompi ylläpitää
-# kuin pääkonfiguraation (postgresql.conf) suora muokkaaminen sedillä.
-# Huom: listen_addresses='*' estää boottauksen aikaisen kilpailutilanteen (CB-20), jossa PostgreSQL
-# käynnistyisi ennen kuin DHCP ehtii antaa eth0-verkkokortille osoitteen 10.0.3.121.
-# Muistiasetukset (shared_buffers 64MB ym.) on mitoitettu 512 MiB kontille ettei OOM-killer iske.
+# Sen sijaan että muokkaisimme PostgreSQL:n pitkää pääasetustiedostoa käsin,
+# kirjoitamme omat asetukset erilliseen tiedostoon conf.d-kansioon. Sen voi aina
+# kirjoittaa siististi yli uudelleenajossa.
+#
+# Miksi `listen_addresses = '*'` (kaikki verkkokortit)?
+#   Testattaessa konttien uudelleenkäynnistystä (CB-20) huomattiin, että jos tähän
+#   laitetaan tarkka IP (10.0.3.121), PostgreSQL saattaa käynnistyä bootissa
+#   sekunnin ennen kuin DHCP ehtii antaa verkkokortille IP:n -> palvelu kaatuu!
+#   '*' korjaa tämän, ja alempana oleva pg_hba.conf pitää silti pääsyn tiukkana.
+#
+# Miksi pienet muistiasetukset (shared_buffers = 64MB, max_connections = 30)?
+#   Kontissa on vain 512 MiB RAM. Jos PostgreSQL varaisi oletusmuistia liikaa,
+#   Linuxin muistivahti (OOM killer) voisi sammuttaa tietokannan kesken ajon.
 mkdir -p "${PG_CONF_DIR}/conf.d"
 cat > "${PG_CONF_DIR}/conf.d/99-companybrain.conf" <<EOF
 # Managed by Company Brain setup-postgres.sh (CB-09 / CB-20)
@@ -100,10 +132,11 @@ chown postgres:postgres "${PG_CONF_DIR}/conf.d/99-companybrain.conf"
 chmod 640 "${PG_CONF_DIR}/conf.d/99-companybrain.conf"
 
 echo "[4/6] Configuring pg_hba.conf to allow only LXC 2 (${LXC2_IP}/32) over the network..."
-# Tietoturvan kerrostaminen: poistetaan mahdollinen vanha Company Brain -lohko awkilla
-# ja kirjoitetaan uusi sääntö loppuun. Näin LXC 1 (Nginx) tai muut kontit eivät saa
-# muodostaa verkkoyhteyttä tietokantaan, vaan ainoastaan LXC 2 (FastAPI) pääsee sisään
-# SCRAM-SHA-256-salasanatodennuksella.
+# pg_hba.conf on PostgreSQL:n "portinvartija", joka päättää kuka saa ottaa yhteyden.
+# Tässä skripti poistaa ensin mahdollisen vanhan oman lohkomme (`awk` ohittaa rivit
+# BEGIN ja END -merkkien väliltä) ja lisää sitten loppuun yhden sallitun osoitteen:
+#   VAIN LXC 2 (10.0.3.120/32) pääsee companybrain-kantaan salatulla scram-sha-256-kirjautumisella.
+# Jos LXC 1 (Nginx) tai vieras kone yrittää yhdistää, PostgreSQL torjuu sen heti.
 PG_HBA="${PG_CONF_DIR}/pg_hba.conf"
 TMP_HBA="$(mktemp)"
 awk '
@@ -119,22 +152,27 @@ host    ${DB_NAME}    ${DB_USER}    ${LXC2_IP}/32    scram-sha-256
 # END COMPANYBRAIN
 EOF
 
-# Korvataan pg_hba.conf atomisesti ja asetetaan omistajuus postgres-käyttäjälle (oikeudet 640).
+# Siirretään väliaikainen tiedosto oikean päälle ja pidetään oikeudet tiukkana (640 = vain
+# postgres-käyttäjä ja -ryhmä saavat lukea asetuksia).
 mv "${TMP_HBA}" "${PG_HBA}"
 chown postgres:postgres "${PG_HBA}"
 chmod 640 "${PG_HBA}"
 
 echo "[5/6] Enabling and restarting PostgreSQL..."
-# Varmistetaan että palvelu käynnistyy automaattisesti kontin uudelleenkäynnistyksen jälkeen
-# ja ladataan uudet kuuntelu- ja HBA-asetukset käyttöön restartilla.
+# `enable --now` kytkee automaattisen käynnistyksen päälle boottauksessa,
+# ja `restart` lataa äsken kirjoitetut uudet muisti- ja verkkoasetukset käyttöön.
 systemctl enable --now postgresql
 systemctl restart postgresql
 
 echo "[6/6] Creating/updating role '${DB_USER}' and UTF-8 database '${DB_NAME}'..."
-# Käytetään psql-muuttujia ja format() + \gexec -rakennetta suoran -c-parametrin sijaan,
-# jotta SQL-injektio estyy ja rooli sekä tietokanta luodaan turvallisesti vain jos ne puuttuvat.
-# ENCODING 'UTF8' ja TEMPLATE template0 pakotetaan erikseen, koska Debian LXC -pohjakuvan
-# oletuslocale (C) saattaisi muuten luoda SQL_ASCII-kannan, joka rikkoo ääkköset (ä, ö).
+# Luodaan tietokantakäyttäjä (rooli) ja varsinainen tietokanta SQL:llä.
+# `WHERE NOT EXISTS` + `\gexec` varmistaa, että käyttäjä/kanta luodaan vain jos sitä ei vielä
+# ole — eli jos skripti ajetaan uudelleen, olemassa olevaa tietokantaa ei tyhjennetä.
+# `format(%I / %L)` suojaa erikoismerkeiltä salasanassa ja käyttäjänimessä.
+#
+# Miksi `ENCODING 'UTF8' ... TEMPLATE template0` on pakko laittaa tähän?
+#   Debian-kontin perusasetus (locale C) tekisi muuten SQL_ASCII-tietokannan,
+#   jossa skandinaaviset kirjaimet (ä, ö) ja erikoismerkit hajoaisivat tai aiheuttaisivat virheen.
 su -s /bin/bash postgres -c \
     "psql -v ON_ERROR_STOP=1 --set=db_user='${DB_USER}' --set=db_name='${DB_NAME}' --set=db_pass='${DB_PASSWORD}'" <<'SQL'
 SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'db_user', :'db_pass')
@@ -152,8 +190,8 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db_name')
 \gexec
 SQL
 
-# Jos skeematiedosto (backend/sql/schema.sql) on annettu parametrina, ajetaan se lopuksi
-# companybrain-roolilla, jotta luotujen taulujen omistajuus kuuluu sovellusroolille eikä postgres-superkäyttäjälle.
+# Jos käyttäjä antoi SCHEMA_FILE-polun (esim. backend/sql/schema.sql), ajetaan se nyt
+# companybrain-tunnuksella. Näin taulujen omistajaksi tulee sovelluskäyttäjä eikä root/postgres.
 if [[ -n "${SCHEMA_FILE}" ]]; then
     if [[ ! -f "${SCHEMA_FILE}" ]]; then
         echo "Error: SCHEMA_FILE not found: ${SCHEMA_FILE}" >&2

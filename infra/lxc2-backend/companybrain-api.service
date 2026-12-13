@@ -1,30 +1,54 @@
-# Systemd-palveluyksikkö LXC 2 -kontin FastAPI-sovelluspalvelimelle (harri-lamp-20).
-# Tämä varmistaa, että taustapalvelu käynnistyy automaattisesti kontin uudelleenkäynnistyksen
-# jälkeen ja käynnistyy itse uudelleen mahdollisen kaatumisen sattuessa.
+# ==============================================================================
+# SUOMENKIELINEN SELITYS — FastAPI-taustapalvelun käynnistystiedosto (systemd)
+# ==============================================================================
+# Mitä tämä tiedosto tekee?
+#   Kertoo Debian Linuxin palvelunhallinnalle (systemd), miten FastAPI-API
+#   käynnistetään LXC 2 -kontissa (harri-lamp-20) taustaprosessina, ja miten sitä
+#   valvotaan (systemctl start / restart / status / journalctl).
+#
+# Miksi tämä tarvitaan?
+#   Ilman tätä sovellus sammuisi heti kun suljet SSH-terminaalin eikä käynnistyisi
+#   uudelleen jos Proxmox-kontti buutataan.
+#
+# Huomio syntaksista:
+#   Systemd-tiedostoissa kommentit (#) täytyy laittaa aina OMILLE RIVEILLEEN
+#   — ei koskaan avain=arvo-rivin perään!
+# ==============================================================================
 
 [Unit]
 Description=Company Brain FastAPI Backend (LXC 2)
-# Odotetaan että verkkorajapinta on saanut IP-osoitteen ennen sovelluksen käynnistystä.
+# Odotetaan että verkkoyhteys on ylhäällä ennen käynnistystä, jotta yhteys
+# LXC 3 -tietokantaan (10.0.3.121) toimii heti ensimmäisellä kutsulla.
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-# Ajetaan vähimmän oikeuden periaatteella eristetyllä companybrain-tunnuksella, ei koskaan rootina.
+# Tietoturva: ajetaan palvelu rajoitetulla companybrain-tunnuksella, ei koskaan rootina.
 User=companybrain
 Group=companybrain
+# Työhakemisto: tästä kansiosta Python etsii `app.main`-moduulin ja `../data`-polut.
 WorkingDirectory=/opt/companybrain/backend
-# Ladataan tietokantaosoite, CORS-asetukset ja LLM-konfiguraatio oikeuksin 600 suojatusta .env-tiedostosta.
+# Lataa tietokantayhteyden, CORS-osoitteet ja Gemini API -avaimen suojatusta .env-tiedostosta.
 EnvironmentFile=/opt/companybrain/backend/.env
-# Käytetään 1 workeria (--workers 1) kontin 512 MiB muistirajan säästämiseksi (FastAPI/Uvicorn async
-# käsittelee silti rinnakkaiset pyynnöt). --forwarded-allow-ips luottaa vain LXC 1 -Nginxin välittämiin
-# asiakkaan alkuperäisiin IP- ja protokollaotsikoihin.
+# Käynnistää Uvicorn-web-palvelimen kuuntelemaan porttia 8000 kaikista verkkoliitännöistä (0.0.0.0),
+# jotta LXC 1 -kontti (10.0.3.119) saa siihen yhteyden sisäverkossa.
+#   --workers 1                -> Käytetään vain yhtä prosessia 512 MiB muistin säästämiseksi
+#                                 (FastAPI hoitaa silti useita pyyntöjä samanaikaisesti).
+#   --proxy-headers            -> Lukee Nginxin välittämän asiakkaan oikean IP:n ja protokollan,
+#   --forwarded-allow-ips=...     mutta luottaa näihin otsikoihin VAIN LXC 1:ltä (10.0.3.119) tai
+#                                 paikallisesti (127.0.0.1), ettei kukaan voi huijata IP-otsikoilla.
 ExecStart=/opt/companybrain/backend/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips=10.0.3.119,127.0.0.1
+# Jos Python-prosessi kaatuu jostain syystä, systemd käynnistää sen automaattisesti
+# uudelleen 3 sekunnin kuluttua.
 Restart=on-failure
 RestartSec=3
-# Kovennukset: prosessi ei voi hankkia lisäoikeuksia (su/sudo) ja saa oman eristetyn /tmp-hakemiston.
+# Lisäkovennukset:
+#   NoNewPrivileges=true -> prosessi ei voi hankkia missään tilanteessa korkeampia oikeuksia
+#   PrivateTmp=true      -> prosessi saa oman eristetyn väliaikaiskansion (/tmp)
 NoNewPrivileges=true
 PrivateTmp=true
 
 [Install]
+# Kytkee palvelun normaaliin monen käyttäjän käynnistystasoon (`systemctl enable`).
 WantedBy=multi-user.target

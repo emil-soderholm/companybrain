@@ -1,39 +1,65 @@
-# Paikallinen kehitysympäristö (Docker Compose) Company Brain -projektin tietokannalle.
-# Tämän avulla jokainen tiimin jäsen voi ajaa täysin samanlaista PostgreSQL 16 -kantaa
-# omalla koneellaan ilman Proxmox-palvelinyhteyttä (katso PLAN.md ja CB-03).
+# ==============================================================================
+# PAikallinen tietokanta kehitystä varten (Docker Compose)
+# ==============================================================================
+# Mitä tämä tiedosto tekee?
+#   Käynnistää oman PostgreSQL-tietokannan suoraan kehittäjän tietokoneella
+#   komennolla `docker compose up -d`.
+#
+# Mihin osaan kokonaisuutta tämä liittyy?
+#   Korvaa paikallisessa koodauksessa Proxmoxin LXC 3 -tietokantakontin, jotta
+#   jokainen tiimin jäsen voi testata koodia ilman palvelinyhteyttä.
+#
+# Miksi näin?
+#   - Kaikilla on täsmälleen sama tietokantaversio ja -rakenne ("toimii mun koneella"
+#     -ongelmat vähenevät).
+#   - Tietokanta tyhjenee/alustuu puhtaasti aina samalla schema.sql-tiedostolla.
+# ==============================================================================
+
 services:
   db:
-    # Kevyt Alpine-pohjainen PostgreSQL 16 -image käynnistyy nopeasti ja vastaa
-    # tuotantokontissa (LXC 3) ajettavaa PostgreSQL 17 -skeemaa.
+    # Käytetään kevyttä Alpine Linux -pohjaista PostgreSQL 16 -kuvaa. Se käynnistyy
+    # muutamassa sekunnissa eikä vie paljon levytilaa tai muistia.
     image: postgres:16-alpine
-    # Kiinteä kontin nimi helpottaa lokien tarkastelua ja komentojen ajoa (docker exec).
+
+    # Annetaan kontille selkeä nimi, jotta lokeja ja komentoriviä on helppo ajaa
+    # (esim. `docker exec -it companybrain-postgres psql ...`).
     container_name: companybrain-postgres
-    # Käynnistetään kontti automaattisesti uudelleen esimerkiksi Docker Desktopin käynnistyessä,
-    # ellei käyttäjä ole itse pysäyttänyt sitä erikseen.
+
+    # Kontti käynnistyy automaattisesti uudelleen esimerkiksi koneen tai Dockerin
+    # käynnistyessä — paitsi jos käyttäjä on itse pysäyttänyt sen komennolla `docker compose stop`.
     restart: unless-stopped
-    # Paikalliset kehitystunnukset vastaavat backend/app/config.py:n oletus-DATABASE_URL-arvoa,
-    # jotta sovellus toimii paikallisesti heti ilman erillistä .env-säätöä.
+
+    # Nämä tunnukset luodaan tietokantaan ensimmäisellä käynnistyksellä.
+    # Ne täsmäävät tarkoituksella backend/app/config.py:n oletusosoitteeseen,
+    # jotta sovellus yhdistää paikallisesti heti ilman erillistä .env-säätöä.
+    # (Oikeassa Proxmox-tuotannossa käytetään eri, vahvaa salasanaa!)
     environment:
       POSTGRES_DB: companybrain
       POSTGRES_USER: companybrain
       POSTGRES_PASSWORD: changeme
-    # Julkaistaan PostgreSQL:n vakioportti 5432 isäntäkoneelle paikallista FastAPI-kehitystä
-    # ja seed_data.py-skriptin ajoa varten.
+
+    # Yhdistää kontin portin 5432 oman koneen porttiin 5432, jotta FastAPI ja
+    # seed_data.py-latausskripti löytävät kannan osoitteesta localhost:5432.
     ports:
       - "5432:5432"
+
     volumes:
-      # Pysyvä Docker-volume säilyttää tietokannan datan konttien uudelleenkäynnistyksen yli.
+      # Pysyvä levyalue (volume): data ei katoa vaikka kontin sammuttaa tai päivittää.
       - postgres_data:/var/lib/postgresql/data
-      # Ajetaan tietokantaskeema (schema.sql) automaattisesti vain ensimmäisellä alustuskerralla
-      # (:ro = read-only, jotta kontti ei voi muokata versionhallittua SQL-tiedostoa).
+
+      # Ensimmäisellä käynnistyksellä PostgreSQL ajaa tässä kansiossa olevan
+      # schema.sql-tiedoston automaattisesti, eli taulut luodaan valmiiksi tyhjään kantaan.
+      # `:ro` (read-only) tarkoittaa, ettei kontti voi vahingossa muokata repon SQL-tiedostoa.
       - ./backend/sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-    # Terveystarkistus varmistaa, että muut skriptit voivat odottaa kannan olevan aidosti
-    # valmis vastaanottamaan SQL-yhteyksiä (pelkkä portin aukeaminen ei vielä riitä).
+
+    # Terveystarkistus testaa 5 sekunnin välein, joko PostgreSQL vastaa oikeasti SQL-kutsuihin.
+    # Miksi: pelkkä kontin käynnistyminen ei vielä tarkoita että kanta on valmis kyselyille.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U companybrain -d companybrain"]
       interval: 5s
       timeout: 5s
       retries: 10
 
+# Määrittelee nimetyn Docker-levyalueen, jota `services.db.volumes` käyttää.
 volumes:
   postgres_data:
