@@ -1,6 +1,6 @@
 # Company Brain — HTTP API Specification
 
-> **Status:** Synchronized with FastAPI routers and schemas in `backend/app/` (Sprint 1 & Sprint 2 complete; `POST /api/ask` planned in Sprint 3).
+> **Status:** Synchronized with FastAPI routers and schemas in `backend/app/` (Sprint 1, Sprint 2, and Sprint 3 `POST /api/ask` complete).
 > Once the backend is running, interactive OpenAPI/Swagger documentation is available at `/api/docs`.
 
 **Base URL (via LXC 1 Nginx):** `http://vamk.net:33019/api`  
@@ -226,15 +226,17 @@ Returns loaner unit snapshot records (`LOAN-301`..`LOAN-304`), `last_checked_at`
 
 ---
 
-## 7. RAG Assistant (`POST /api/ask`) *(Planned — Sprint 3)*
+## 7. RAG Assistant (`POST /api/ask`)
 
 ### `POST /api/ask`
-Accepts a natural-language technician question, performs exact ID lookups (`LT-*`, `CUST-*`, `HD-*`) plus PostgreSQL Full-Text Search across active agreements and `published` guides (excluding `draft` revisions), and returns a grounded answer with clickable source citations.
+Accepts a natural-language technician question, performs exact ID lookups (`LT-*`, `CUST-*`, `HD-*`, `AGR-*`) plus PostgreSQL Full-Text Search across active agreements, `published` guides (strictly excluding `draft` revisions unless explicitly asked), shift handovers, and loan inventory snapshots, and calls the configured LLM provider (`LLM_PROVIDER`: `ollama`, `gemini`, `openai`/`cloud`, or offline `extractive`).
+
+Returns `422` if `question` is empty/whitespace, and `503` if PostgreSQL or the configured LLM service is unavailable.
 
 **Request Body:**
 ```json
 {
-  "question": "Does LT-1042 qualify for a loan laptop on Friday evening?",
+  "question": "Laptop LT-1042 will not start. Does the customer's agreement include a loan laptop, and who handles the request on Friday evening?",
   "as_of": "2026-11-20T17:30:00+02:00"
 }
 ```
@@ -242,31 +244,44 @@ Accepts a natural-language technician question, performs exact ID lookups (`LT-*
 **Example Response (`200 OK`):**
 ```json
 {
-  "answer": "Yes. West Quay Accounting (CUST-002) holds the Premium IT support agreement (AGR-002-2026B), which includes one loan laptop for an eligible failed device and duty technician handling outside staffed hours [1][2]. Because the stock export is an earlier snapshot from 15:45, the duty technician must still confirm unit availability and arrange pickup [3].",
+  "answer": "West Quay Accounting (CUST-002) holds the Premium IT support agreement (AGR-002-2026B), which includes one loan laptop for an eligible failed company laptop and duty technician handling outside staffed hours [2][3]. Because the loan stock export is an earlier snapshot from 15:45, the duty technician still needs to confirm availability and arrange pickup [5].",
   "citations": [
     {
       "index": 1,
-      "source_type": "agreement",
-      "source_id": "AGR-002-2026B",
-      "title": "Premium IT support agreement",
-      "link": "/customers/CUST-002?agreement=AGR-002-2026B"
+      "source_type": "laptop",
+      "source_id": "LT-1042",
+      "title": "LT-1042 — Dell Latitude 5450",
+      "section": null,
+      "version": null,
+      "status": "in_repair",
+      "link": "/devices/LT-1042",
+      "excerpt": "Laptop LT-1042 (Dell Latitude 5450, status: in_repair, site: Central Office) belongs to West Quay Accounting (CUST-002)."
     },
     {
       "index": 2,
-      "source_type": "guide",
-      "source_id": "GUIDE-103",
-      "title": "After-hours support",
+      "source_type": "agreement",
+      "source_id": "AGR-002-2026B",
+      "title": "Premium IT support agreement",
+      "section": "Loan laptop coverage",
       "version": "1.0",
-      "link": "/guides/GUIDE-103?version=1.0"
+      "status": "Current",
+      "link": "/customers/CUST-002?agreement=AGR-002-2026B",
+      "excerpt": "One loan laptop is included for an eligible failed company laptop..."
     },
     {
       "index": 3,
       "source_type": "guide",
-      "source_id": "GUIDE-101",
-      "title": "Loan device policy",
-      "version": "2.0",
-      "link": "/guides/GUIDE-101?version=2.0"
+      "source_id": "GUIDE-103",
+      "title": "After-hours support",
+      "section": "Escalate eligible cases",
+      "version": "1.0",
+      "status": "published",
+      "link": "/guides/GUIDE-103?version=1.0",
+      "excerpt": "Use the internal duty queue..."
     }
-  ]
+  ],
+  "provider": "gemini",
+  "model": "gemini-2.5-flash",
+  "used_fallback": false
 }
 ```
