@@ -1,9 +1,9 @@
 # Company Brain — HTTP API Specification
 
-> **Status:** Planned contract template (Track B — Neea). Keep synchronized with FastAPI routers and schemas in `backend/app/`.
+> **Status:** Synchronized with FastAPI routers and schemas in `backend/app/` (Sprint 1 & Sprint 2 complete; `POST /api/ask` planned in Sprint 3).
 > Once the backend is running, interactive OpenAPI/Swagger documentation is available at `/api/docs`.
 
-**Base URL (via LXC 1 Nginx):** `https://<LXC1_HOST>/api`  
+**Base URL (via LXC 1 Nginx):** `http://vamk.net:33019/api`  
 **Local Dev Base URL:** `http://localhost:8000/api`
 
 ---
@@ -11,13 +11,14 @@
 ## 1. Health
 
 ### `GET /api/health`
-Checks API availability and PostgreSQL connectivity.
+Checks API availability and PostgreSQL connectivity. Returns `200` when connected or `503` (`"database": "unavailable"`) when PostgreSQL cannot be reached.
 
 **Example Response (`200 OK`):**
 ```json
 {
   "status": "ok",
-  "service": "companybrain-api"
+  "service": "companybrain-api",
+  "database": "connected"
 }
 ```
 
@@ -27,23 +28,26 @@ Checks API availability and PostgreSQL connectivity.
 
 ### `GET /api/customers`
 Search customers by organisation name or customer ID.
-- **Query params**: `q` (optional string, e.g. `West Quay` or `CUST-002`).
+- **Query params**: `q` (required, 1–100 chars, e.g. `West Quay` or `CUST-002`).
 
 **Example Response (`200 OK`):**
 ```json
-[
-  {
-    "customer_id": "CUST-002",
-    "organisation_name": "West Quay Accounting",
-    "support_email": "it@westquay.example",
-    "site": "Central Office"
-  }
-]
+{
+  "items": [
+    {
+      "customer_id": "CUST-002",
+      "organisation_name": "West Quay Accounting",
+      "support_email": "it@westquay.example",
+      "site": "Central Office"
+    }
+  ],
+  "count": 1
+}
 ```
 
 ### `GET /api/customers/{customer_id}`
-Returns the full customer record, registered laptops, support agreements (with computed `status`: `Current` or `Expired`), and support tickets (including tickets where `device_id` is `null`).
-- **Query params**: `as_of` (optional ISO date `YYYY-MM-DD`, defaults to current date).
+Returns the full customer record, registered laptops, support agreements (with computed `status`: `Current`, `Expired`, or `Upcoming` using inclusive `valid_until`), and support tickets (including device-less tickets where `device_id` is `null`).
+- **Query params**: `as_of` (optional ISO date `YYYY-MM-DD`, defaults to current date in `Europe/Helsinki`).
 
 **Example Response (`200 OK`):**
 ```json
@@ -60,6 +64,7 @@ Returns the full customer record, registered laptops, support agreements (with c
       "valid_from": "2026-10-01",
       "valid_until": "2027-09-30",
       "status": "Current",
+      "pdf_filename": "agr-002-2026b.pdf",
       "pdf_url": "/api/agreements/AGR-002-2026B/pdf"
     }
   ],
@@ -78,9 +83,11 @@ Returns the full customer record, registered laptops, support agreements (with c
     {
       "ticket_id": "HD-230",
       "device_id": "LT-1042",
-      "opened_at": "2026-11-20T17:30:00+02:00",
+      "opened_at": "2026-11-20T15:30:00Z",
       "title": "Laptop fails on Friday evening",
-      "status": "open"
+      "description": "Laptop stays off with an approved charger connected directly. Customer needs a loan laptop for Monday morning. No loan unit has been allocated.",
+      "status": "open",
+      "resolution": null
     }
   ]
 }
@@ -91,47 +98,135 @@ Returns the full customer record, registered laptops, support agreements (with c
 ## 3. Laptops & Tickets
 
 ### `GET /api/laptops`
-Search laptops by `device_id`, `serial_number`, `model`, or filter by `status`.
-- **Query params**: `q` (optional string, e.g. `LT-1042`).
+Search laptops by `device_id`, `serial_number`, `manufacturer`, `model`, or `status`.
+- **Query params**: `q` (required, 1–100 chars, e.g. `LT-1042`).
+
+**Example Response (`200 OK`):**
+```json
+{
+  "items": [
+    {
+      "device_id": "LT-1042",
+      "customer_id": "CUST-002",
+      "organisation_name": "West Quay Accounting",
+      "manufacturer": "Dell",
+      "model": "Latitude 5450",
+      "serial_number": "EI-SAMPLE-1042",
+      "operating_system": "Windows 11 Pro",
+      "site": "Central Office",
+      "status": "in_repair"
+    }
+  ],
+  "count": 1
+}
+```
 
 ### `GET /api/laptops/{device_id}`
-Returns laptop details, owning customer summary, current agreement status, and linked tickets (e.g., `HD-218` and `HD-230` for `LT-1042`).
+Returns laptop details, owning customer name, and linked tickets (e.g., `HD-230` and `HD-218` for `LT-1042`).
 
 ### `GET /api/tickets/{ticket_id}`
 Returns full ticket details (supporting `device_id: null` such as `HD-210` and `HD-221`) plus any linked shift handover notes.
 
+**Example Response (`200 OK`):**
+```json
+{
+  "ticket_id": "HD-230",
+  "customer_id": "CUST-002",
+  "organisation_name": "West Quay Accounting",
+  "device_id": "LT-1042",
+  "device_model": "Dell Latitude 5450",
+  "device_status": "in_repair",
+  "opened_at": "2026-11-20T15:30:00Z",
+  "title": "Laptop fails on Friday evening",
+  "description": "Laptop stays off with an approved charger connected directly. Customer needs a loan laptop for Monday morning. No loan unit has been allocated.",
+  "status": "open",
+  "resolution": null,
+  "handovers": [
+    {
+      "source_filename": "shift-handover-2026-11-20.txt",
+      "recorded_at": "2026-11-20T15:55:00Z",
+      "note_text": "Duty queue accepted the case at 17:38. A technician confirmed that the customer needs a spare laptop for Monday morning. The stock export is from 15:45. The duty technician still needs to confirm a suitable unit and arrange pickup. No pickup time has been promised."
+    }
+  ]
+}
+```
+
 ---
 
-## 4. Support Agreements (PDF)
+## 4. Support Agreements & PDFs
+
+### `GET /api/agreements/{agreement_id}`
+Returns support agreement metadata and computed `Current`/`Expired`/`Upcoming` status (`?as_of=YYYY-MM-DD` optional).
 
 ### `GET /api/agreements/{agreement_id}/pdf`
-Streams the agreement PDF (`Content-Type: application/pdf`, `Content-Disposition: inline`) stored in PostgreSQL `agreements.pdf_bytes`.
+Streams the agreement PDF (`Content-Type: application/pdf`, `Content-Disposition: inline; filename="..."`) stored in PostgreSQL `agreements.pdf_bytes`.
 
 ---
 
-## 5. Support Guides (Markdown)
+## 5. Support Guides (Markdown & PostgreSQL Full-Text Search)
 
 ### `GET /api/guides`
-Full-text / keyword search across support guides.
+Lists or searches support guides using PostgreSQL Full-Text Search (`websearch_to_tsquery`, `ts_rank`, `ts_headline`).
 - **Query params**:
-  - `q` (optional search string, e.g. `loan`).
-  - `status` (optional; defaults to `published` so ordinary searches exclude `archived` and `draft` versions).
+  - `q` (optional search string, e.g. `loan`; omitting `q` lists guides matching `status`).
+  - `status` (optional: `published` | `archived` | `draft` | `all`; defaults to `published` so ordinary searches exclude archived and unpublished draft versions).
+
+**Example Response (`200 OK`):**
+```json
+{
+  "items": [
+    {
+      "guide_id": "GUIDE-101",
+      "title": "Loan device policy",
+      "version": "2.0",
+      "status": "published",
+      "effective_from": "2026-11-16",
+      "effective_until": null,
+      "updated_at": null,
+      "filename_slug": "loan-device-policy-v2.md",
+      "snippet": "Check the current support agreement before offering a loan laptop...",
+      "rank": 0.9973
+    }
+  ],
+  "count": 1
+}
+```
 
 ### `GET /api/guides/{guide_ref}`
-Returns guide frontmatter metadata, Markdown content, available versions, and resolved internal `.md` links.
+Returns guide frontmatter metadata, Markdown body (`body_markdown`), and all available revisions (`versions`).
 - **Path param**: `guide_ref` (`guide_id` such as `GUIDE-101` or `filename_slug` such as `after-hours-support.md`).
-- **Query params**: `version` (optional, e.g. `1.0`; defaults to the current `published` version).
+- **Query params**:
+  - `version` (optional, e.g. `1.0` or `3.0`).
+  - `as_of` (optional ISO date `YYYY-MM-DD`; returns the published/archived revision effective on that date, excluding drafts).
 
 ---
 
 ## 6. Loan Inventory (Optional Sample Data)
 
 ### `GET /api/loan-inventory`
-Returns loaner unit records (`LOAN-301`..`LOAN-304`), `last_checked_at` timestamp, and a snapshot warning indicating availability must be confirmed with the Service Desk or duty technician.
+Returns loaner unit snapshot records (`LOAN-301`..`LOAN-304`), `last_checked_at`, and `snapshot_warning` reminding technicians to confirm live stock before promising pickup.
+
+**Example Response (`200 OK`):**
+```json
+{
+  "items": [
+    {
+      "loan_device_id": "LOAN-301",
+      "model": "Dell Latitude 5440",
+      "pickup_site": "Office B",
+      "status": "available",
+      "last_checked_at": "2026-11-20T13:45:00Z"
+    }
+  ],
+  "count": 1,
+  "last_checked_at": "2026-11-20T13:45:00Z",
+  "snapshot_warning": "Inventory status reflects the last recorded snapshot. Confirm live availability and pickup arrangement with the Service Desk or duty technician before promising a pickup time."
+}
+```
 
 ---
 
-## 7. RAG Assistant (`POST /api/ask`)
+## 7. RAG Assistant (`POST /api/ask`) *(Planned — Sprint 3)*
 
 ### `POST /api/ask`
 Accepts a natural-language technician question, performs exact ID lookups (`LT-*`, `CUST-*`, `HD-*`) plus PostgreSQL Full-Text Search across active agreements and `published` guides (excluding `draft` revisions), and returns a grounded answer with clickable source citations.

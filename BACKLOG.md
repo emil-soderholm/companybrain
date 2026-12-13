@@ -23,8 +23,8 @@ This backlog tracks all planned work across the four project sprints and mirrors
 | `CB-02` | Track A | Configure GitHub branch protection on `main` and mirror tasks into GitHub Projects Kanban board | Emil | `Todo` |
 | `CB-03` | Track A | Implement PostgreSQL DDL in `backend/sql/schema.sql` (core tables, FKs, `UNIQUE(guide_id, version)`, FTS `tsvector` + `GIN` indexes) | Emil | `Done` |
 | `CB-04` | Track A | Implement `backend/scripts/seed_data.py` to import CSVs, JSON tickets, PDF bytes + `pypdf` text, MD frontmatter/chunks, and optional handover/inventory files | Emil | `Done` |
-| `CB-05` | Track B | Set up FastAPI DB connection pool, Pydantic schemas, config loader, and verify `GET /api/health` against PostgreSQL | Neea | `Todo` |
-| `CB-06` | Track B | Implement `GET /api/customers`, `/api/customers/{id}`, `/api/laptops`, and `/api/laptops/{id}` endpoints | Neea | `Todo` |
+| `CB-05` | Track B | Set up FastAPI DB connection pool, Pydantic schemas, config loader, and verify `GET /api/health` against PostgreSQL | Neea | `Done` |
+| `CB-06` | Track B | Implement `GET /api/customers`, `/api/customers/{id}`, `/api/laptops`, and `/api/laptops/{id}` endpoints | Neea / Emil | `Done` |
 | `CB-07` | Track C | Install client dependencies (`npm install`), finalize Ember Island theme, sidebar layout, and typed API client wrapper | Jussi | `Todo` |
 | `CB-08` | Track C | Build **Devices** lookup and **Customers** search/list views connected to the local FastAPI backend | Jussi | `Todo` |
 
@@ -33,8 +33,8 @@ This backlog tracks all planned work across the four project sprints and mirrors
 | :--- | :--- | :--- | :--- | :--- |
 | `CB-09` | Track A | Provision **LXC 3 (PostgreSQL 17)** on Proxmox, restrict `pg_hba.conf` to LXC 2, apply `schema.sql`, and run `seed_data.py` | Emil | `Done` |
 | `CB-10` | Track A | Provision **LXC 2 (Backend API)** on Proxmox with Python 3.13 venv, `.env`, and `companybrain-api.service` systemd unit | Emil | `Done` |
-| `CB-11` | Track B | Implement `GET /api/tickets/{id}`, `GET /api/agreements/{id}/pdf` (inline PDF stream + `Current`/`Expired` calculation), and `GET /api/loan-inventory` | Neea | `Backlog` |
-| `CB-12` | Track B | Implement `GET /api/guides` (PostgreSQL Full-Text Search, `published` default) and `GET /api/guides/{guide_ref}` (version history + slug lookup) | Neea | `Backlog` |
+| `CB-11` | Track B | Implement `GET /api/tickets/{id}`, `GET /api/agreements/{id}/pdf` (inline PDF stream + `Current`/`Expired` calculation), and `GET /api/loan-inventory` | Emil | `Done` |
+| `CB-12` | Track B | Implement `GET /api/guides` (PostgreSQL Full-Text Search, `published` default) and `GET /api/guides/{guide_ref}` (version history + slug lookup) | Emil | `Done` |
 | `CB-13` | Track C | Build Customer detail view (agreements table with `Current`/`Expired` badges + **Open PDF**, registered laptops, tickets including `device_id: null`) | Jussi | `Backlog` |
 | `CB-14` | Track C | Build Laptop detail view (linked tickets, customer link) and Support Guides split-pane view (`react-markdown` + internal `.md` link routing) | Jussi | `Backlog` |
 
