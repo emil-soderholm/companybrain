@@ -39,7 +39,10 @@ interface CompanyBrainAPI {
     deviceId: string,
   ): Promise<CompanyBrainResult<import("./api/types").LaptopDetails>>;
   searchGuides(requestId: string, query: string): Promise<CompanyBrainResult<import("./api/types").GuideSearchResponse>>;
-  getGuideDetails(requestId: string, guideRef: string): Promise<CompanyBrainResult<import("./api/types").GuideDetails>>;
+  getGuideDetails(requestId: string, guideRef: string, version: string | null): Promise<CompanyBrainResult<import("./api/types").GuideDetails>>;
+  askCompanyBrain(requestId: string, payload: import("./api/askTypes").AskRequest): Promise<CompanyBrainResult<import("./api/askTypes").AskResponse>>;
+  getTicketDetails(requestId: string, ticketId: string): Promise<CompanyBrainResult<import("./api/askTypes").TicketDetails>>;
+  getLoanInventory(requestId: string): Promise<CompanyBrainResult<import("./api/askTypes").LoanInventoryResponse>>;
   openGuideLink(href: string): Promise<boolean>;
   cancelRequest(requestId: string): void;
 }

@@ -11,10 +11,15 @@ import type {
   LaptopDetails,
   LaptopSearchResponse,
 } from "./types";
+import type { AskRequest, AskResponse, LoanInventoryResponse, TicketDetails } from "./askTypes";
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL?.trim() || "/api").replace(/\/+$/, "");
 
 const requestTimeoutMs = 10_000;
+// Kielimallin 45 sekunnin oletusraja tarvitsee lisäksi aikaa haulle ja vastaukselle.
+const askTimeoutMs = 60_000;
+
+type JsonRequestOptions = { init: RequestInit; timeoutMs: number };
 
 export class ApiError extends Error {
   constructor(
@@ -106,6 +111,22 @@ function isGuideDetails(value: unknown): boolean {
     && Array.isArray(value.versions) && value.versions.every(isGuideVersion);
 }
 
+function isAskResponse(value: unknown): boolean {
+  if (!isRecord(value) || !hasStringFields(value, ["answer", "provider", "model"])
+    || typeof value.used_fallback !== "boolean" || !Array.isArray(value.citations)) return false;
+
+  const indices = new Set<number>();
+  return value.citations.every((item: unknown) => {
+    if (!isRecord(item) || typeof item.index !== "number" || !Number.isSafeInteger(item.index) || item.index < 1
+      || indices.has(item.index) || !hasStringFields(item, ["source_type", "source_id", "title", "link", "excerpt"])
+      || !["section", "version", "status"].every((key) => item[key] === null || typeof item[key] === "string")) {
+      return false;
+    }
+    indices.add(item.index);
+    return true;
+  });
+}
+
 function getErrorMessage(status: number, body: unknown): string {
   if (isRecord(body)) {
     if (typeof body.detail === "string" && body.detail.trim()) {
@@ -161,6 +182,15 @@ export async function get<T>(
   validate?: (body: unknown) => boolean,
   signal?: AbortSignal,
 ): Promise<T> {
+  return requestJson<T>(path, validate, signal);
+}
+
+async function requestJson<T>(
+  path: string,
+  validate?: (body: unknown) => boolean,
+  signal?: AbortSignal,
+  options?: JsonRequestOptions,
+): Promise<T> {
   const url = `${apiBaseUrl}/${path.replace(/^\/+/, "")}`;
   const controller = new AbortController();
   let response: Response | undefined;
@@ -177,11 +207,11 @@ export async function get<T>(
   signal?.addEventListener("abort", cancel, { once: true });
   const timer = setTimeout(() => controller.abort(
     new ApiError("The API request timed out.", response?.status, "timeout"),
-  ), requestTimeoutMs);
+  ), options?.timeoutMs ?? requestTimeoutMs);
 
   try {
     try {
-      response = await fetch(url, { signal: controller.signal });
+      response = await fetch(url, { ...options?.init, signal: controller.signal });
     } catch {
       controller.signal.throwIfAborted();
       throw new ApiError("Could not reach the API. Check your connection.", undefined, "network");
@@ -214,9 +244,10 @@ async function request<T>(
   invoke: (api: CompanyBrainAPI, requestId: string) => Promise<CompanyBrainResult<T>>,
   validate: (body: unknown) => boolean,
   signal?: AbortSignal,
+  options?: JsonRequestOptions,
 ): Promise<T> {
   const api = typeof window === "undefined" ? undefined : window.companyBrainAPI;
-  if (!api) return get<T>(getPath(), validate, signal);
+  if (!api) return requestJson<T>(getPath(), validate, signal, options);
 
   const cancelledError = (status?: number) =>
     new ApiError("The API request was cancelled.", status, "cancelled");
@@ -349,17 +380,69 @@ export async function searchGuides(query: string, signal?: AbortSignal): Promise
 }
 
 // Avaa ohjeen ID:llä tai tiedostonimellä ja rajaa lukijan julkaistuun sisältöön.
-export async function getGuideDetails(guideRef: string, signal?: AbortSignal): Promise<GuideDetails> {
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(guideRef)) {
+export async function getGuideDetails(guideRef: string, signal?: AbortSignal, version?: string): Promise<GuideDetails> {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(guideRef)
+    || (version !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(version))) {
     throw new ApiError("Invalid guide reference.");
   }
 
   const guide = await request<GuideDetails>(
-    () => `guides/${encodeURIComponent(guideRef)}`,
-    (api, requestId) => api.getGuideDetails(requestId, guideRef),
+    () => `guides/${encodeURIComponent(guideRef)}${version ? `?${new URLSearchParams({ version })}` : ""}`,
+    (api, requestId) => api.getGuideDetails(requestId, guideRef, version ?? null),
     isGuideDetails,
     signal,
   );
-  if (guide.status !== "published") throw new ApiError("This guide revision is not published.");
+  if (version ? guide.version !== version : guide.status !== "published") {
+    throw new ApiError(version ? "The cited guide revision is unavailable." : "This guide revision is not published.");
+  }
   return guide;
+}
+
+// Lähettää kysymyksen palvelimelle ilman mallipalvelun tunnuksia.
+export async function askCompanyBrain(input: AskRequest, signal?: AbortSignal): Promise<AskResponse> {
+  const question = input.question.trim();
+  if (!question || [...question].length > 1000) throw new ApiError("Enter a question of 1–1,000 characters.");
+  const payload = { question, as_of: input.as_of };
+  return request(
+    () => "ask",
+    (api, requestId) => api.askCompanyBrain(requestId, payload),
+    isAskResponse,
+    signal,
+    {
+      init: {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        redirect: "error",
+      },
+      timeoutMs: askTimeoutMs,
+    },
+  );
+}
+
+export async function getTicketDetails(ticketId: string, signal?: AbortSignal): Promise<TicketDetails> {
+  if (!/^HD-\d{1,32}$/.test(ticketId)) throw new ApiError("Invalid ticket ID.");
+  return request(
+    () => `tickets/${ticketId}`,
+    (api, requestId) => api.getTicketDetails(requestId, ticketId),
+    (body) => isRecord(body) && isLinkedTicket(body)
+      && hasStringFields(body, ["customer_id", "organisation_name", "description"])
+      && ["device_id", "device_model", "device_status"].every((key) => body[key] === null || typeof body[key] === "string")
+      && Array.isArray(body.handovers)
+      && body.handovers.every((item) => hasStringFields(item, ["source_filename", "recorded_at", "note_text"])),
+    signal,
+  );
+}
+
+export function getLoanInventory(signal?: AbortSignal): Promise<LoanInventoryResponse> {
+  return request(
+    () => "loan-inventory",
+    (api, requestId) => api.getLoanInventory(requestId),
+    (body) => isRecord(body) && typeof body.snapshot_warning === "string"
+      && (body.last_checked_at === null || typeof body.last_checked_at === "string")
+      && isSearchResponse(body, (item) => hasStringFields(item, [
+        "loan_device_id", "model", "pickup_site", "status", "last_checked_at",
+      ])),
+    signal,
+  );
 }
