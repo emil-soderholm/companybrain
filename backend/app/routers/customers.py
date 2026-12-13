@@ -1,4 +1,4 @@
-"""Customer HTTP endpoints."""
+"""Asiakastietojen HTTP-rajapinnat."""
 
 from datetime import date
 
@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 
 from app.schemas.customers import CustomerDetails, CustomerSearchResponse
 from app.services.customers import get_customer_details, search_customers
+
 
 router = APIRouter(
     prefix="/customers",
@@ -32,9 +33,11 @@ def get_customers(
         examples=["CUST-002"],
     ),
 ) -> CustomerSearchResponse:
-    """Search customers by ID or organisation name."""
+    """Hakee asiakkaita tunnisteella tai organisaation nimellä."""
+
     normalized_query = q.strip()
 
+    # Pelkkiä välilyöntejä sisältävää hakua ei hyväksytä.
     if not normalized_query:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -43,7 +46,9 @@ def get_customers(
 
     try:
         customers = search_customers(normalized_query)
+
     except psycopg.Error as error:
+        # Tietokannan sisäisiä virhetietoja ei palauteta käyttäjälle.
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Customer data is temporarily unavailable.",
@@ -75,19 +80,27 @@ def get_customer(
         description="Reference date (YYYY-MM-DD) for agreement status",
     ),
 ) -> CustomerDetails:
-    """Return a customer record with agreements, laptops, and support tickets."""
+    """Palauttaa asiakkaan perustiedot, laitteet, sopimukset ja tiketit."""
+
     try:
+        # as_of mahdollistaa sopimusten voimassaolon tarkistamisen
+        # myös tiettynä menneenä päivänä.
         customer = get_customer_details(customer_id, as_of=as_of)
+
     except psycopg.Error as error:
+        # Tietokantavirhe palautetaan paljastamatta sisäisiä tietoja.
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Customer data is temporarily unavailable.",
         ) from error
 
     if customer is None:
+        # Tuntemattomasta asiakastunnisteesta palautetaan HTTP 404.
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Customer not found.",
         )
 
+    # Pydantic tarkistaa, että tiedot vastaavat frontendille
+    # määriteltyä CustomerDetails-vastausrakennetta.
     return CustomerDetails.model_validate(customer)

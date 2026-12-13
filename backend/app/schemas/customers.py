@@ -1,4 +1,8 @@
-"""Pydantic models for customer API responses."""
+"""Asiakas-API:n vastausmallit.
+
+Pydantic määrittää frontendille palautettavat tiedot
+ja varmistaa niiden oikeat tietotyypit.
+"""
 
 from datetime import date, datetime
 
@@ -6,7 +10,7 @@ from pydantic import BaseModel
 
 
 class CustomerSummary(BaseModel):
-    """Customer fields returned by the search endpoint."""
+    """Asiakashaun perustiedot."""
 
     customer_id: str
     organisation_name: str
@@ -15,14 +19,15 @@ class CustomerSummary(BaseModel):
 
 
 class CustomerSearchResponse(BaseModel):
-    """Response containing matching customers and their count."""
+    """Hakutulokset ja niiden lukumäärä."""
 
+    # Yhtenäinen rakenne helpottaa hakutulosten käsittelyä frontendissä.
     items: list[CustomerSummary]
     count: int
 
 
 class CustomerAgreementSummary(BaseModel):
-    """Support agreement summary attached to a customer record."""
+    """Asiakkaan tukisopimuksen metatiedot."""
 
     agreement_id: str
     title: str
@@ -30,12 +35,15 @@ class CustomerAgreementSummary(BaseModel):
     valid_from: date
     valid_until: date
     status: str
+
+    # PDF palautetaan erillisestä endpointista.
+    # Näin asiakastietojen JSON-vastaus pysyy kevyenä.
     pdf_filename: str
     pdf_url: str
 
 
 class CustomerLaptopSummary(BaseModel):
-    """Registered laptop summary attached to a customer record."""
+    """Asiakkaalle rekisteröidyn kannettavan tiedot."""
 
     device_id: str
     manufacturer: str
@@ -47,20 +55,27 @@ class CustomerLaptopSummary(BaseModel):
 
 
 class CustomerTicketSummary(BaseModel):
-    """Support ticket summary attached to a customer record."""
+    """Asiakkaan tukitiketin tiedot."""
 
     ticket_id: str
+
+    # Kaikki tukipyynnöt eivät liity tiettyyn laitteeseen.
     device_id: str | None
+
     opened_at: datetime
     title: str
     description: str
     status: str
+
+    # Keskeneräisellä tiketillä ei välttämättä ole ratkaisua.
     resolution: str | None
 
 
 class CustomerDetails(CustomerSummary):
-    """Full customer record with agreements, registered laptops, and tickets."""
+    """Asiakkaan perustiedot ja siihen liittyvät tietueet."""
 
+    # Peritään perustiedot CustomerSummary-luokasta,
+    # jotta samoja kenttiä ei tarvitse määritellä uudelleen.
     agreements: list[CustomerAgreementSummary]
     laptops: list[CustomerLaptopSummary]
     tickets: list[CustomerTicketSummary]
