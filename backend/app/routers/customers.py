@@ -1,9 +1,9 @@
-"""Customer HTTP endpoints."""
+"""Asiakastietojen HTTP-rajapinnat."""
+
+from datetime import date
 
 import psycopg
 from fastapi import APIRouter, HTTPException, Query, status
-
-from datetime import date
 
 from app.schemas.customers import CustomerDetails, CustomerSearchResponse
 from app.services.customers import get_customer_details, search_customers
@@ -33,9 +33,11 @@ def get_customers(
         examples=["CUST-002"],
     ),
 ) -> CustomerSearchResponse:
-    """Search customers by ID or organisation name."""
+    """Hakee asiakkaita tunnisteella tai organisaation nimellä."""
+
     normalized_query = q.strip()
 
+    # Pelkkiä välilyöntejä sisältävää hakua ei hyväksytä.
     if not normalized_query:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -44,7 +46,9 @@ def get_customers(
 
     try:
         customers = search_customers(normalized_query)
+
     except psycopg.Error as error:
+        # Tietokannan sisäisiä virhetietoja ei palauteta käyttäjälle.
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Customer data is temporarily unavailable.",
@@ -55,27 +59,36 @@ def get_customers(
         count=len(customers),
     )
 
+
 @router.get(
     "/{customer_id}",
     response_model=CustomerDetails,
     summary="Get customer details",
     responses={
-        404: {"description": "Customer not found"},
-        503: {"description": "PostgreSQL is unavailable"},
+        404: {
+            "description": "Customer was not found",
+        },
+        503: {
+            "description": "PostgreSQL is unavailable",
+        },
     },
 )
 def get_customer(
     customer_id: str,
-    as_of: date | None = None,
+    as_of: date | None = Query(
+        default=None,
+        description="Reference date (YYYY-MM-DD) for agreement status",
+    ),
 ) -> CustomerDetails:
     """Palauttaa asiakkaan perustiedot, laitteet, sopimukset ja tiketit."""
 
     try:
-        customer = get_customer_details(customer_id, as_of)
+        # as_of mahdollistaa sopimusten voimassaolon tarkistamisen
+        # myös tiettynä menneenä päivänä.
+        customer = get_customer_details(customer_id, as_of=as_of)
 
     except psycopg.Error as error:
-        # Tietokantavirhe palautetaan turvallisesti paljastamatta
-        # yhteystietoja tai muita sisäisiä virhetietoja.
+        # Tietokantavirhe palautetaan paljastamatta sisäisiä tietoja.
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Customer data is temporarily unavailable.",
@@ -88,6 +101,6 @@ def get_customer(
             detail="Customer not found.",
         )
 
-    # Pydantic varmistaa, että palautetut tiedot vastaavat
-    # frontendille määriteltyä CustomerDetails-rakennetta.
+    # Pydantic tarkistaa, että tiedot vastaavat frontendille
+    # määriteltyä CustomerDetails-vastausrakennetta.
     return CustomerDetails.model_validate(customer)

@@ -1,7 +1,7 @@
 """Asiakas-API:n vastausmallit.
 
-Pydantic-mallit määrittävät, mitä tietoja API palauttaa
-frontendille ja varmistavat tietojen oikeat tyypit.
+Pydantic määrittää frontendille palautettavat tiedot
+ja varmistaa niiden oikeat tietotyypit.
 """
 
 from datetime import date, datetime
@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 
 class CustomerSummary(BaseModel):
-    """Asiakashaun perustiedot ilman tarpeettomia lisätietoja."""
+    """Asiakashaun perustiedot."""
 
     customer_id: str
     organisation_name: str
@@ -19,15 +19,30 @@ class CustomerSummary(BaseModel):
 
 
 class CustomerSearchResponse(BaseModel):
-    """Hakutulokset palautetaan listana ja niiden lukumääränä."""
+    """Hakutulokset ja niiden lukumäärä."""
 
     # Yhtenäinen rakenne helpottaa hakutulosten käsittelyä frontendissä.
-    # Jos asiakkaita ei löydy, items on tyhjä lista.
     items: list[CustomerSummary]
     count: int
 
 
-class CustomerLaptop(BaseModel):
+class CustomerAgreementSummary(BaseModel):
+    """Asiakkaan tukisopimuksen metatiedot."""
+
+    agreement_id: str
+    title: str
+    support_plan: str
+    valid_from: date
+    valid_until: date
+    status: str
+
+    # PDF palautetaan erillisestä endpointista.
+    # Näin asiakastietojen JSON-vastaus pysyy kevyenä.
+    pdf_filename: str
+    pdf_url: str
+
+
+class CustomerLaptopSummary(BaseModel):
     """Asiakkaalle rekisteröidyn kannettavan tiedot."""
 
     device_id: str
@@ -39,27 +54,12 @@ class CustomerLaptop(BaseModel):
     status: str
 
 
-class CustomerAgreement(BaseModel):
-    """Asiakkaan tukisopimuksen metatiedot."""
-
-    # Voimassaolo lasketaan päivämääristä palvelukerroksessa.
-    # PDF-sisältö haetaan erillisellä endpointilla, jotta
-    # asiakastietojen JSON-vastaus pysyy kevyenä.
-    agreement_id: str
-    title: str
-    support_plan: str
-    valid_from: date
-    valid_until: date
-    status: str
-
-
-class CustomerTicket(BaseModel):
+class CustomerTicketSummary(BaseModel):
     """Asiakkaan tukitiketin tiedot."""
 
     ticket_id: str
 
-    # Kaikki tukipyynnöt eivät liity tiettyyn laitteeseen,
-    # joten device_id voi olla None.
+    # Kaikki tukipyynnöt eivät liity tiettyyn laitteeseen.
     device_id: str | None
 
     opened_at: datetime
@@ -72,13 +72,10 @@ class CustomerTicket(BaseModel):
 
 
 class CustomerDetails(CustomerSummary):
-    """Asiakkaan perustiedot ja kaikki siihen liittyvät tietueet."""
+    """Asiakkaan perustiedot ja siihen liittyvät tietueet."""
 
-    # Perii CustomerSummary-luokan kentät, jotta samoja
-    # asiakastietoja ei tarvitse määritellä uudelleen.
-    #
-    # Erilliset listat mahdollistavat laitteiden, sopimusten
-    # ja tikettien näyttämisen omissa osioissaan frontendissä.
-    laptops: list[CustomerLaptop]
-    agreements: list[CustomerAgreement]
-    tickets: list[CustomerTicket]
+    # Peritään perustiedot CustomerSummary-luokasta,
+    # jotta samoja kenttiä ei tarvitse määritellä uudelleen.
+    agreements: list[CustomerAgreementSummary]
+    laptops: list[CustomerLaptopSummary]
+    tickets: list[CustomerTicketSummary]
