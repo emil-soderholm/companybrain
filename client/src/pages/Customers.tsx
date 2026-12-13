@@ -159,6 +159,7 @@ export default function Customers({ initialCustomerId, onViewDevice }: Customers
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
+            placeholder="e.g. CUST-002"
             className="w-full min-w-0 rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-slate-900"
           />
           <button

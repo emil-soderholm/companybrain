@@ -72,3 +72,30 @@ export interface CustomerDetails extends CustomerSummary {
   laptops: CustomerLaptopSummary[];
   tickets: CustomerTicketSummary[];
 }
+
+export interface GuideVersionInfo {
+  guide_id: string;
+  version: string;
+  status: string;
+  effective_from: string | null;
+  effective_until: string | null;
+  updated_at: string | null;
+  filename_slug: string;
+}
+
+export interface GuideSummary extends GuideVersionInfo {
+  title: string;
+  snippet: string | null;
+  rank: number | null;
+}
+
+export interface GuideSearchResponse {
+  items: GuideSummary[];
+  count: number;
+}
+
+export interface GuideDetails extends GuideVersionInfo {
+  title: string;
+  body_markdown: string;
+  versions: GuideVersionInfo[];
+}

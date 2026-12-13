@@ -61,6 +61,14 @@ function searchPath(resource, query) {
   return `${resource}?${new URLSearchParams({ q: query })}`;
 }
 
+// Rajaa IPC:n ohjehaun julkaistuihin oppaisiin.
+function guideSearchPath(query) {
+  if (typeof query !== "string" || query.length > 200 || [...query].length > 100) return null;
+  const params = new URLSearchParams({ status: "published" });
+  if (query.trim()) params.set("q", query.trim());
+  return `guides?${params}`;
+}
+
 // Varmistaa, että tunniste pysyy yhtenä polun osana.
 function detailsPath(resource, recordId) {
   if (typeof recordId !== "string" || recordId.length > 128 || !recordId.isWellFormed()) {
@@ -85,6 +93,12 @@ function registerApiHandlers(apiBaseUrl) {
     "company-brain:get-customer-details": (customerId) => detailsPath("customers", customerId),
     "company-brain:search-laptops": (query) => searchPath("laptops", query),
     "company-brain:get-laptop-details": (deviceId) => detailsPath("laptops", deviceId),
+    "company-brain:search-guides": guideSearchPath,
+    "company-brain:get-guide-details": (guideRef) => (
+      typeof guideRef === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(guideRef)
+        ? detailsPath("guides", guideRef)
+        : null
+    ),
   };
 
   for (const [channel, getPath] of Object.entries(routes)) {
@@ -158,6 +172,22 @@ function registerApiHandlers(apiBaseUrl) {
 
     try {
       await shell.openExternal(new URL(`agreements/${agreementId}/pdf`, apiBaseUrl).href);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+  // Ulkoiset ohjeviitteet avataan vain oletusselaimessa.
+  ipcMain.handle("company-brain:open-guide-link", async (event, href, ...args) => {
+    if (!getRendererRequests(event) || args.length !== 0 || typeof href !== "string"
+      || href.length > 2048 || !/^https?:\/\/[^\s\\]+$/i.test(href)) return false;
+
+    const url = URL.parse(href);
+    if (!url || url.username || url.password) return false;
+
+    try {
+      await shell.openExternal(url.href);
       return true;
     } catch {
       return false;

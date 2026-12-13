@@ -16,6 +16,12 @@ contextBridge.exposeInMainWorld("companyBrainAPI", {
     ipcRenderer.invoke("company-brain:search-laptops", requestId, query),
   getLaptopDetails: (requestId, deviceId) =>
     ipcRenderer.invoke("company-brain:get-laptop-details", requestId, deviceId),
+  searchGuides: (requestId, query) =>
+    ipcRenderer.invoke("company-brain:search-guides", requestId, query),
+  getGuideDetails: (requestId, guideRef) =>
+    ipcRenderer.invoke("company-brain:get-guide-details", requestId, guideRef),
+  openGuideLink: (href) =>
+    ipcRenderer.invoke("company-brain:open-guide-link", href),
   cancelRequest: (requestId) => {
     ipcRenderer.send("company-brain:cancel-request", requestId);
   },
