@@ -38,6 +38,9 @@ interface CompanyBrainAPI {
     requestId: string,
     deviceId: string,
   ): Promise<CompanyBrainResult<import("./api/types").LaptopDetails>>;
+  searchGuides(requestId: string, query: string): Promise<CompanyBrainResult<import("./api/types").GuideSearchResponse>>;
+  getGuideDetails(requestId: string, guideRef: string): Promise<CompanyBrainResult<import("./api/types").GuideDetails>>;
+  openGuideLink(href: string): Promise<boolean>;
   cancelRequest(requestId: string): void;
 }
 

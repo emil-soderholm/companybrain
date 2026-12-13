@@ -5,6 +5,8 @@
 import type {
   CustomerDetails,
   CustomerSearchResponse,
+  GuideDetails,
+  GuideSearchResponse,
   HealthResponse,
   LaptopDetails,
   LaptopSearchResponse,
@@ -81,6 +83,27 @@ function isCustomerDetails(value: unknown): boolean {
     && Array.isArray(value.agreements) && value.agreements.every(isCustomerAgreement)
     && Array.isArray(value.laptops) && value.laptops.every(isCustomerLaptop)
     && Array.isArray(value.tickets) && value.tickets.every(isCustomerTicket);
+}
+
+// Tarkistaa myös listauksen ja versionhistorian valinnaiset päivämäärät.
+function isGuideVersion(value: unknown): value is Record<string, unknown> {
+  return isRecord(value)
+    && hasStringFields(value, ["guide_id", "version", "status", "filename_slug"])
+    && ["effective_from", "effective_until", "updated_at"].every(
+      (field) => value[field] === null || typeof value[field] === "string",
+    );
+}
+
+function isGuideSummary(value: unknown): boolean {
+  return isGuideVersion(value)
+    && value.status === "published" && typeof value.title === "string"
+    && (value.snippet === null || typeof value.snippet === "string")
+    && (value.rank === null || Number.isFinite(value.rank));
+}
+
+function isGuideDetails(value: unknown): boolean {
+  return isGuideVersion(value) && hasStringFields(value, ["title", "body_markdown"])
+    && Array.isArray(value.versions) && value.versions.every(isGuideVersion);
 }
 
 function getErrorMessage(status: number, body: unknown): string {
@@ -309,4 +332,34 @@ export async function getLaptopDetails(deviceId: string, signal?: AbortSignal): 
       && Array.isArray(body.tickets) && body.tickets.every(isLinkedTicket),
     signal,
   );
+}
+
+// Tyhjä haku listaa julkaistut ohjeet ilman q-parametria.
+export async function searchGuides(query: string, signal?: AbortSignal): Promise<GuideSearchResponse> {
+  const term = query.trim();
+  validateSearchQuery(term);
+  const params = new URLSearchParams({ status: "published" });
+  if (term) params.set("q", term);
+  return request(
+    () => `guides?${params}`,
+    (api, requestId) => api.searchGuides(requestId, term),
+    (body) => isSearchResponse(body, isGuideSummary),
+    signal,
+  );
+}
+
+// Avaa ohjeen ID:llä tai tiedostonimellä ja rajaa lukijan julkaistuun sisältöön.
+export async function getGuideDetails(guideRef: string, signal?: AbortSignal): Promise<GuideDetails> {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(guideRef)) {
+    throw new ApiError("Invalid guide reference.");
+  }
+
+  const guide = await request<GuideDetails>(
+    () => `guides/${encodeURIComponent(guideRef)}`,
+    (api, requestId) => api.getGuideDetails(requestId, guideRef),
+    isGuideDetails,
+    signal,
+  );
+  if (guide.status !== "published") throw new ApiError("This guide revision is not published.");
+  return guide;
 }

@@ -39,10 +39,6 @@ export default function Sidebar({ activeSection, onSelectSection }: SidebarProps
           );
         })}
       </nav>
-
-      <div className="border-t border-slate-800 px-5 py-3 text-xs text-slate-400">
-        Starter Shell · Track C (Jussi)
-      </div>
     </aside>
   );
 }
