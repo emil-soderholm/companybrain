@@ -19,16 +19,30 @@ export interface CustomerSearchResponse {
   count: number;
 }
 
-export interface LaptopSummary {
+export interface CustomerLaptopSummary {
   device_id: string;
-  customer_id: string;
-  organisation_name: string;
   manufacturer: string;
   model: string;
   serial_number: string;
   operating_system: string;
   site: string;
   status: string;
+}
+
+export interface LaptopSummary extends CustomerLaptopSummary {
+  customer_id: string;
+  organisation_name: string;
+}
+
+export interface CustomerAgreementSummary {
+  agreement_id: string;
+  title: string;
+  support_plan: string;
+  valid_from: string;
+  valid_until: string;
+  status: "Current" | "Upcoming" | "Expired";
+  pdf_filename: string;
+  pdf_url: string;
 }
 
 export interface LaptopSearchResponse {
@@ -46,4 +60,15 @@ export interface LinkedTicketSummary {
 
 export interface LaptopDetails extends LaptopSummary {
   tickets: LinkedTicketSummary[];
+}
+
+export interface CustomerTicketSummary extends LinkedTicketSummary {
+  device_id: string | null;
+  description: string;
+}
+
+export interface CustomerDetails extends CustomerSummary {
+  agreements: CustomerAgreementSummary[];
+  laptops: CustomerLaptopSummary[];
+  tickets: CustomerTicketSummary[];
 }

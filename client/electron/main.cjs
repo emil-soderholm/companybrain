@@ -2,7 +2,7 @@
 // Vastaanottaa IPC-pyynnöt ja välittää ne backendille.
 // Tarkistaa pyyntöjen turvallisuuden ja käsittelee aikakatkaisut.
 
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, shell } = require("electron");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
@@ -61,16 +61,17 @@ function searchPath(resource, query) {
   return `${resource}?${new URLSearchParams({ q: query })}`;
 }
 
-function laptopDetailsPath(deviceId) {
-  if (typeof deviceId !== "string" || deviceId.length > 128 || !deviceId.isWellFormed()) {
+// Varmistaa, että tunniste pysyy yhtenä polun osana.
+function detailsPath(resource, recordId) {
+  if (typeof recordId !== "string" || recordId.length > 128 || !recordId.isWellFormed()) {
     return null;
   }
-  const id = deviceId.trim();
+  const id = recordId.trim();
   // Keep the ID in a single path segment through both URL parsing and proxy decoding.
   if (!id || id === "." || id === ".." || /[/\\%\x00-\x1f\x7f]/.test(id)) {
     return null;
   }
-  return `laptops/${encodeURIComponent(id)}`;
+  return `${resource}/${encodeURIComponent(id)}`;
 }
 
 function transportError(kind, message, status) {
@@ -81,8 +82,9 @@ function registerApiHandlers(apiBaseUrl) {
   const routes = {
     "company-brain:get-health": () => "health",
     "company-brain:search-customers": (query) => searchPath("customers", query),
+    "company-brain:get-customer-details": (customerId) => detailsPath("customers", customerId),
     "company-brain:search-laptops": (query) => searchPath("laptops", query),
-    "company-brain:get-laptop-details": laptopDetailsPath,
+    "company-brain:get-laptop-details": (deviceId) => detailsPath("laptops", deviceId),
   };
 
   for (const [channel, getPath] of Object.entries(routes)) {
@@ -144,6 +146,21 @@ function registerApiHandlers(apiBaseUrl) {
     const requests = getRendererRequests(event);
     if (args.length === 0 && isRequestId(requestId)) {
       requests?.get(requestId)?.abort();
+    }
+  });
+
+  // Sallii vain sopimus-PDF:n avaamisen määritetystä API-osoitteesta.
+  ipcMain.handle("company-brain:open-agreement-pdf", async (event, agreementId, ...args) => {
+    if (!getRendererRequests(event) || !apiBaseUrl || args.length !== 0
+      || typeof agreementId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(agreementId)) {
+      return false;
+    }
+
+    try {
+      await shell.openExternal(new URL(`agreements/${agreementId}/pdf`, apiBaseUrl).href);
+      return true;
+    } catch {
+      return false;
     }
   });
 }

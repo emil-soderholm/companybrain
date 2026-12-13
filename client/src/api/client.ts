@@ -3,6 +3,7 @@
 // Käsittelee virheet, vastausten validoinnin ja aikakatkaisut.
 
 import type {
+  CustomerDetails,
   CustomerSearchResponse,
   HealthResponse,
   LaptopDetails,
@@ -39,17 +40,47 @@ function isSearchResponse(value: unknown, isItem: (item: unknown) => boolean): b
     && value.items.every(isItem);
 }
 
-function isLaptopSummary(value: unknown): boolean {
+function isCustomerSummary(value: unknown): boolean {
+  return hasStringFields(value, ["customer_id", "organisation_name", "support_email", "site"]);
+}
+
+function isCustomerLaptop(value: unknown): boolean {
   return hasStringFields(value, [
-    "device_id", "customer_id", "organisation_name", "manufacturer", "model",
+    "device_id", "manufacturer", "model",
     "serial_number", "operating_system", "site", "status",
   ]);
+}
+
+function isLaptopSummary(value: unknown): boolean {
+  return isCustomerLaptop(value) && hasStringFields(value, ["customer_id", "organisation_name"]);
 }
 
 function isLinkedTicket(value: unknown): boolean {
   return isRecord(value)
     && hasStringFields(value, ["ticket_id", "opened_at", "title", "status"])
     && (value.resolution === null || typeof value.resolution === "string");
+}
+
+function isCustomerAgreement(value: unknown): boolean {
+  return isRecord(value)
+    && hasStringFields(value, [
+      "agreement_id", "title", "support_plan", "valid_from", "valid_until", "pdf_filename", "pdf_url",
+    ])
+    && (value.status === "Current" || value.status === "Upcoming" || value.status === "Expired");
+}
+
+function isCustomerTicket(value: unknown): boolean {
+  return isRecord(value) && isLinkedTicket(value)
+    && typeof value.description === "string"
+    && (value.device_id === null || typeof value.device_id === "string");
+}
+
+// Tarkistaa myös asiakastietoihin kuuluvien listojen sisällön.
+function isCustomerDetails(value: unknown): boolean {
+  return isRecord(value) && isCustomerSummary(value)
+    && Array.isArray(value.agreements) && value.agreements.every(isCustomerAgreement)
+    && Array.isArray(value.laptops) && value.laptops.every(isCustomerLaptop)
+    && Array.isArray(value.tickets) && value.tickets.every(isCustomerTicket);
 }
 
 function getErrorMessage(status: number, body: unknown): string {
@@ -223,11 +254,38 @@ export async function searchCustomers(query: string, signal?: AbortSignal): Prom
   return request(
     () => `customers?${new URLSearchParams({ q: query })}`,
     (api, requestId) => api.searchCustomers(requestId, query),
-    (body) => isSearchResponse(body, (item) =>
-      hasStringFields(item, ["customer_id", "organisation_name", "support_email", "site"]),
-    ),
+    (body) => isSearchResponse(body, isCustomerSummary),
     signal,
   );
+}
+
+// Hakee asiakastiedot samalla peruutettavalla pyynnöllä selaimessa ja Electronissa.
+export async function getCustomerDetails(customerId: string, signal?: AbortSignal): Promise<CustomerDetails> {
+  const id = customerId.trim();
+  if (!id || id.length > 128 || id === "." || id === ".." || /[/\\%\x00-\x1f\x7f\uD800-\uDFFF]/u.test(id)) {
+    throw new ApiError("Invalid customer ID.");
+  }
+  return request(
+    () => `customers/${encodeURIComponent(id)}`,
+    (api, requestId) => api.getCustomerDetails(requestId, id),
+    isCustomerDetails,
+    signal,
+  );
+}
+
+// Muodostaa PDF-osoitteen API:n perusosoitteesta ja tarkistetusta tunnisteesta.
+export function getAgreementPdfUrl(agreementId: string): string | null {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(agreementId)) return null;
+
+  const url = URL.parse(`${apiBaseUrl}/agreements/${agreementId}/pdf`, window.location.href);
+  if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+  return url.href;
+}
+
+// Pyytää Electronin pääprosessia avaamaan sopimuksen oletusselaimessa.
+export async function openAgreementPdf(agreementId: string): Promise<void> {
+  const opened = await window.companyBrainAPI?.openAgreementPdf(agreementId);
+  if (!opened) throw new ApiError("Could not open the agreement PDF.");
 }
 
 export async function searchLaptops(query: string, signal?: AbortSignal): Promise<LaptopSearchResponse> {

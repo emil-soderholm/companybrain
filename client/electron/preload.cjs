@@ -8,6 +8,10 @@ contextBridge.exposeInMainWorld("companyBrainAPI", {
     ipcRenderer.invoke("company-brain:get-health", requestId),
   searchCustomers: (requestId, query) =>
     ipcRenderer.invoke("company-brain:search-customers", requestId, query),
+  getCustomerDetails: (requestId, customerId) =>
+    ipcRenderer.invoke("company-brain:get-customer-details", requestId, customerId),
+  openAgreementPdf: (agreementId) =>
+    ipcRenderer.invoke("company-brain:open-agreement-pdf", agreementId),
   searchLaptops: (requestId, query) =>
     ipcRenderer.invoke("company-brain:search-laptops", requestId, query),
   getLaptopDetails: (requestId, deviceId) =>

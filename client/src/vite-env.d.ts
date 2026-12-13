@@ -25,6 +25,11 @@ interface CompanyBrainAPI {
     requestId: string,
     query: string,
   ): Promise<CompanyBrainResult<import("./api/types").CustomerSearchResponse>>;
+  getCustomerDetails(
+    requestId: string,
+    customerId: string,
+  ): Promise<CompanyBrainResult<import("./api/types").CustomerDetails>>;
+  openAgreementPdf(agreementId: string): Promise<boolean>;
   searchLaptops(
     requestId: string,
     query: string,

@@ -1,3 +1,4 @@
+// Hallitsee sovelluksen näkymiä ja tietueiden välistä navigointia.
 import { useState } from "react";
 import Layout from "./components/Layout";
 import Sidebar, { type NavSection } from "./components/Sidebar";
@@ -6,20 +7,21 @@ import Customers from "./pages/Customers";
 import Devices from "./pages/Devices";
 import SupportGuides from "./pages/SupportGuides";
 
-const PAGES = {
-  devices: Devices,
-  customers: Customers,
-  guides: SupportGuides,
-  ask: Ask,
-};
+type View = { section: NavSection; recordId?: string };
 
 export default function App() {
-  const [activeSection, setActiveSection] = useState<NavSection>("customers");
-  const CurrentPage = PAGES[activeSection];
+  const [view, setView] = useState<View>({ section: "customers" });
 
   return (
-    <Layout sidebar={<Sidebar activeSection={activeSection} onSelectSection={setActiveSection} />}>
-      <CurrentPage />
+    <Layout sidebar={<Sidebar activeSection={view.section} onSelectSection={(section) => setView({ section })} />}>
+      {view.section === "customers" && (
+        <Customers initialCustomerId={view.recordId} onViewDevice={(recordId) => setView({ section: "devices", recordId })} />
+      )}
+      {view.section === "devices" && (
+        <Devices initialDeviceId={view.recordId} onViewCustomer={(recordId) => setView({ section: "customers", recordId })} />
+      )}
+      {view.section === "guides" && <SupportGuides />}
+      {view.section === "ask" && <Ask />}
     </Layout>
   );
 }
