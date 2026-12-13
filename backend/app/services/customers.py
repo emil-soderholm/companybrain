@@ -1,10 +1,20 @@
-"""Database queries for customer records."""
+"""Asiakastietojen hakeminen PostgreSQL-tietokannasta.
+
+Tietokantakyselyt pidetään erillään API-reiteistä, jotta
+tietojen käsittelyä voidaan testata ja muuttaa itsenäisesti.
+"""
+
+from datetime import date
+from typing import Any
 
 from psycopg.rows import dict_row
 
 from app.services.database import get_connection
 
 
+# ILIKE mahdollistaa kirjainkoosta riippumattoman haun.
+# Parametrit (%s) estävät käyttäjän syötteen suorittamisen SQL-koodina.
+# LIMIT 50 rajaa kerralla palautettavien asiakkaiden määrää.
 CUSTOMER_SEARCH_SQL = """
     SELECT
         customer_id,
@@ -20,9 +30,13 @@ CUSTOMER_SEARCH_SQL = """
 
 
 def search_customers(query: str) -> list[dict[str, str]]:
-    """Search customers by ID or organisation name."""
+    """Hakee asiakkaita tunnisteella tai organisaation nimellä."""
+
+    # Prosenttimerkit mahdollistavat myös osittaiset hakutulokset.
     search_pattern = f"%{query.strip()}%"
 
+    # Yhteinen tietokantafunktio käyttää ympäristön DATABASE_URL-asetusta.
+    # dict_row palauttaa rivit sanakirjoina JSON-vastausta varten.
     with get_connection() as connection:
         with connection.cursor(row_factory=dict_row) as cursor:
             cursor.execute(
@@ -32,3 +46,142 @@ def search_customers(query: str) -> list[dict[str, str]]:
             rows = cursor.fetchall()
 
     return [dict(row) for row in rows]
+
+
+# Asiakkaan yksilöivä tunniste mahdollistaa tarkan haun.
+CUSTOMER_DETAILS_SQL = """
+    SELECT
+        customer_id,
+        organisation_name,
+        support_email,
+        site
+    FROM customers
+    WHERE customer_id = %s
+"""
+
+
+# Laitteet haetaan customer_id-viiteavaimen perusteella.
+CUSTOMER_LAPTOPS_SQL = """
+    SELECT
+        device_id,
+        manufacturer,
+        model,
+        serial_number,
+        operating_system,
+        site,
+        status
+    FROM laptops
+    WHERE customer_id = %s
+    ORDER BY device_id
+"""
+
+
+# Haetaan vain sopimusten metatiedot, ei PDF-sisältöä.
+# PDF avataan myöhemmin erillisellä endpointilla.
+CUSTOMER_AGREEMENTS_SQL = """
+    SELECT
+        agreement_id,
+        title,
+        support_plan,
+        valid_from,
+        valid_until
+    FROM agreements
+    WHERE customer_id = %s
+    ORDER BY valid_from DESC
+"""
+
+
+# Kaikki asiakkaan tiketit haetaan, myös ilman laitetunnistetta.
+# Uusimmat tiketit näytetään ensimmäisinä.
+CUSTOMER_TICKETS_SQL = """
+    SELECT
+        ticket_id,
+        device_id,
+        opened_at,
+        title,
+        description,
+        status,
+        resolution
+    FROM support_tickets
+    WHERE customer_id = %s
+    ORDER BY opened_at DESC
+"""
+
+
+def get_customer_details(
+    customer_id: str,
+    as_of: date | None = None,
+) -> dict[str, Any] | None:
+    """Palauttaa asiakkaan tiedot, laitteet, sopimukset ja tiketit."""
+
+    # Tunniste normalisoidaan vastaamaan tietokannan tunnisteita.
+    normalized_customer_id = customer_id.strip().upper()
+
+    # as_of mahdollistaa sopimuksen voimassaolon tarkistamisen
+    # myös menneeltä päivältä. Oletuksena käytetään nykyistä päivää.
+    reference_date = as_of or date.today()
+
+    # Neljä erillistä kyselyä välttää suuren JOIN-kyselyn,
+    # jossa laitteet, sopimukset ja tiketit monistaisivat rivejä.
+    # Kaikki kyselyt suoritetaan samalla tietokantayhteydellä.
+    with get_connection() as connection:
+        with connection.cursor(row_factory=dict_row) as cursor:
+
+            cursor.execute(
+                CUSTOMER_DETAILS_SQL,
+                (normalized_customer_id,),
+            )
+            customer = cursor.fetchone()
+
+            # Puuttuvasta asiakkaasta palautetaan None.
+            # API-router muuttaa sen myöhemmin HTTP 404 -vastaukseksi.
+            if customer is None:
+                return None
+
+            cursor.execute(
+                CUSTOMER_LAPTOPS_SQL,
+                (normalized_customer_id,),
+            )
+            laptops = cursor.fetchall()
+
+            cursor.execute(
+                CUSTOMER_AGREEMENTS_SQL,
+                (normalized_customer_id,),
+            )
+            agreements = cursor.fetchall()
+
+            cursor.execute(
+                CUSTOMER_TICKETS_SQL,
+                (normalized_customer_id,),
+            )
+            tickets = cursor.fetchall()
+
+    # Sopimuksen tila lasketaan päivämääristä, koska tietokantaan
+    # tallennettu pysyvä tila voisi vanhentua ajan kuluessa.
+    agreement_results = []
+
+    for agreement in agreements:
+        agreement_data = dict(agreement)
+
+        # Sopimuksen viimeinen voimassaolopäivä kuuluu voimassaoloaikaan.
+        if (
+            agreement_data["valid_from"]
+            <= reference_date
+            <= agreement_data["valid_until"]
+        ):
+            agreement_data["status"] = "Current"
+        else:
+            # MVP:ssä myös tulevaisuudessa alkavat sopimukset
+            # luokitellaan tähän ei-voimassa olevaan tilaan.
+            agreement_data["status"] = "Expired"
+
+        agreement_results.append(agreement_data)
+
+    # Tiedot yhdistetään yhdeksi vastaukseksi, jotta frontend
+    # saa asiakkaan kaikki olennaiset tiedot yhdellä API-kutsulla.
+    result = dict(customer)
+    result["laptops"] = [dict(laptop) for laptop in laptops]
+    result["agreements"] = agreement_results
+    result["tickets"] = [dict(ticket) for ticket in tickets]
+
+    return result

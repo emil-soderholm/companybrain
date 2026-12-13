@@ -3,8 +3,10 @@
 import psycopg
 from fastapi import APIRouter, HTTPException, Query, status
 
-from app.schemas.customers import CustomerSearchResponse
-from app.services.customers import search_customers
+from datetime import date
+
+from app.schemas.customers import CustomerDetails, CustomerSearchResponse
+from app.services.customers import get_customer_details, search_customers
 
 
 router = APIRouter(
@@ -52,3 +54,40 @@ def get_customers(
         items=customers,
         count=len(customers),
     )
+
+@router.get(
+    "/{customer_id}",
+    response_model=CustomerDetails,
+    summary="Get customer details",
+    responses={
+        404: {"description": "Customer not found"},
+        503: {"description": "PostgreSQL is unavailable"},
+    },
+)
+def get_customer(
+    customer_id: str,
+    as_of: date | None = None,
+) -> CustomerDetails:
+    """Palauttaa asiakkaan perustiedot, laitteet, sopimukset ja tiketit."""
+
+    try:
+        customer = get_customer_details(customer_id, as_of)
+
+    except psycopg.Error as error:
+        # Tietokantavirhe palautetaan turvallisesti paljastamatta
+        # yhteystietoja tai muita sisäisiä virhetietoja.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Customer data is temporarily unavailable.",
+        ) from error
+
+    if customer is None:
+        # Tuntemattomasta asiakastunnisteesta palautetaan HTTP 404.
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Customer not found.",
+        )
+
+    # Pydantic varmistaa, että palautetut tiedot vastaavat
+    # frontendille määriteltyä CustomerDetails-rakennetta.
+    return CustomerDetails.model_validate(customer)
