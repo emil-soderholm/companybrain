@@ -6,6 +6,9 @@ from psycopg import Connection
 from app.config import get_settings
 
 
+# Avataan uusi PostgreSQL-yhteys keskitetysti asetuksista haetulla DATABASE_URL:lla.
+# Lyhyt 3 sekunnin connect_timeout estää API-pyyntöjä jumiutumasta pitkäksi aikaa,
+# jos LXC 3 -tietokantakontti on tilapäisesti tavoittamattomissa.
 def get_connection() -> Connection:
     """Open and return a PostgreSQL connection.
 
@@ -19,6 +22,9 @@ def get_connection() -> Connection:
     )
 
 
+# Terveystarkistus ajaa mahdollisimman kevyen SELECT 1 -kyselyn.
+# Jos tietokanta epäonnistuu, poikkeuksen yksityiskohtia ei vuodeta ulos (niissä voi
+# näkyä salasanoja tai verkkotopologiaa), vaan palautetaan vain False -> HTTP 503.
 def check_database_connection() -> bool:
     """Return whether PostgreSQL accepts a simple health-check query.
 

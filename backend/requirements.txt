@@ -1,9 +1,21 @@
+# Company Brain -taustapalvelun Python-riippuvuudet (asennetaan eristettyyn .venv-ympäristöön).
+# Rajaukset (>=x,<y) sallivat korjauspäivitykset mutta estävät rikkoutuvat pääversiopäivitykset.
+
+# Kevyt ja moderni web-kehys HTTP-reiteille sekä automaattiselle /api/docs OpenAPI-dokumentaatiolle.
 fastapi>=0.115.0,<1.0.0
+# ASGI-palvelin FastAPIn ajamiseen; [standard] tuo tehokkaan tapahtumasilmukan ja HTTP-tuen.
 uvicorn[standard]>=0.32.0,<1.0.0
+# Moderni PostgreSQL-ajuri Pythonille ([binary] sisältää valmiit C-kirjastot LXC-asennuksen nopeuttamiseksi).
 psycopg[binary]>=3.2.0,<4.0.0
+# Tietomallien validointi ja JSON-serialisointi API-sopimusten varmistamiseksi.
 pydantic>=2.9.0,<3.0.0
+# Lataa konfiguraation keskitetysti ympäristömuuttujista ja .env-tiedostosta.
 pydantic-settings>=2.6.0,<3.0.0
+# Purkaa tekstin PDF-sopimuksista RAG- ja hakutoiminnallisuutta varten ilman raskaita järjestelmäriippuvuuksia.
 pypdf>=5.0.0,<6.0.0
+# Parsii Markdown-tukiohjeiden YAML-frontmatter-metatiedot (versio, tila, voimassaolopäivät).
 python-frontmatter>=1.1.0,<2.0.0
+# HTTP-asiakaskirjasto RAG-kielimallikutsuille (Ollama, Gemini, OpenAI) aikakatkaisujen hallintaan.
 httpx>=0.27.0,<1.0.0
+# Yksikkö- ja integraatiotestikehys API- ja RAG-skenaarioiden verifiointiin.
 pytest>=8.3.0,<9.0.0

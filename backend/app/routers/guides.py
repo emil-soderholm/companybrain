@@ -9,12 +9,16 @@ from fastapi import APIRouter, HTTPException, Query, status
 from app.schemas.guides import GuideDetails, GuideSearchResponse
 from app.services.guides import get_guide_details, search_guides
 
+# Tukiohjeiden HTTP-reititin (/api/guides).
 router = APIRouter(
     prefix="/guides",
     tags=["guides"],
 )
 
 
+# Ohjelistaus ja PostgreSQL-täystekstihaku (FTS).
+# status-suodatin on oletuksena "published", jotta tavalliset haut eivät näytä vahingossa
+# vanhentuneita (archived) tai julkaisemattomia luonnoksia (draft, esim. v3.0 Office C).
 @router.get(
     "",
     response_model=GuideSearchResponse,
@@ -40,6 +44,7 @@ def get_guides(
     normalized_query: str | None = None
     if q is not None:
         normalized_query = q.strip()
+        # Tyhjä merkkijono q="   " hylätään (422), mutta kokonaan puuttuva q=None listaa kaikki ohjeet.
         if not normalized_query:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -60,6 +65,8 @@ def get_guides(
     )
 
 
+# Hakee yksittäisen ohjeen joko ID:llä (GUIDE-101) tai Markdown-tiedostonimellä (after-hours-support.md).
+# Tiedostonimituki tarvitaan suoraan siksi, että ohjeiden sisäiset Markdown-linkit käyttävät .md-polkuja.
 @router.get(
     "/{guide_ref}",
     response_model=GuideDetails,

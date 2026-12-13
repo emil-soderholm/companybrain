@@ -8,6 +8,9 @@ import httpx
 
 from app.config import Settings, get_settings
 
+# Tiukka järjestelmäkehote (system prompt) pakottaa kielimallin vastaamaan vain annetuista
+# numeroiduista todistelohkoista [1]..[n], merkitsemään draft-luonnokset ei-voimassaoleviksi,
+# huomioimaan lainavaraston tilannekuvaepävarmuuden ja kieltäytymään jos todisteita ei ole.
 GROUNDING_SYSTEM_PROMPT = """You are Company Brain, an internal support assistant for Ember Island IT Services.
 Answer the technician's question using ONLY the numbered evidence blocks provided below.
 
@@ -19,10 +22,14 @@ Rules:
 5. If the evidence does not answer the question, state clearly that the available Company Brain records do not contain that information."""
 
 
+# Yhtenäinen poikkeusluokka estää httpx-verkkovirheiden raakatekstien (kuten URL tai API-avain)
+# vuotamisen ylöspäin; router kääntää tämän poikkeuksen siistiksi HTTP 503 -vastaukseksi.
 class LLMServiceError(RuntimeError):
     """Raised when the configured LLM provider fails or is misconfigured."""
 
 
+# Kokoaa haetut todisteet kielimallille selkeästi otsikoituna ([1] TYYPPI | ID | osio | versio),
+# jotta malli pystyy viittaamaan lähteisiin oikeilla hakasulkunumeroilla.
 def _format_evidence_prompt(question: str, evidence_blocks: list[dict[str, Any]]) -> str:
     """Format numbered evidence passages and the technician question for the LLM."""
     lines = ["Evidence passages:"]
@@ -40,6 +47,9 @@ def _format_evidence_prompt(question: str, evidence_blocks: list[dict[str, Any]]
     return "\n\n".join(lines)
 
 
+# Deterministinen offline-varmistus (extractive): koostaa vastauksen suoraan haetuista lohkoista
+# ilman ulkoista kielimallipalvelinta. Valittu LXC 2:n tuotanto-oletukseksi (512 MiB RAM ei mahdu
+# Ollama-malleja ajamaan, eikä sovellus näin riipu pakollisesta ulkoisesta API-avaimesta).
 def _build_extractive_answer(evidence_blocks: list[dict[str, Any]]) -> str:
     """Build a deterministic grounded answer directly from retrieved evidence blocks."""
     if not evidence_blocks:
@@ -71,6 +81,8 @@ def _build_extractive_answer(evidence_blocks: list[dict[str, Any]]) -> str:
     return "\n".join(statements)
 
 
+# Paikallinen Ollama (/api/chat) kurssin vinkkimateriaalin mukaisesti; matala temperature (0.1)
+# vähentää hallusinaatioita ja pitää viittaukset uskollisina lähdetekstille.
 def _call_ollama(user_prompt: str, settings: Settings) -> tuple[str, str]:
     url = f"{settings.ollama_base_url.rstrip('/')}/api/chat"
     payload = {
@@ -96,6 +108,8 @@ def _call_ollama(user_prompt: str, settings: Settings) -> tuple[str, str]:
     return text, settings.ollama_model
 
 
+# Google Gemini REST -kutsu. Tärkeä tietoturvaratkaisu: API-avain välitetään HTTP-otsikossa
+# (x-goog-api-key) eikä URL-kyselyparametrina (?key=...), jottei avain tallennu proxy- tai virhelokeihin.
 def _call_gemini(user_prompt: str, settings: Settings) -> tuple[str, str]:
     if not settings.llm_api_key.strip():
         raise LLMServiceError("LLM_API_KEY must be set when LLM_PROVIDER=gemini.")
@@ -125,6 +139,8 @@ def _call_gemini(user_prompt: str, settings: Settings) -> tuple[str, str]:
     return text, settings.llm_model
 
 
+# OpenAI-yhteensopiva /chat/completions-rajapinta (tukee myös Azure/OpenRouter-yhteensopivia osoitteita).
+# Poikkeuskäsittely käärii kaikki HTTP- ja JSON-virheet uuteen LLMServiceErroriin ilman alkuperäistä otsikkodataa.
 def _call_openai_compatible(user_prompt: str, settings: Settings) -> tuple[str, str]:
     if not settings.llm_api_key.strip():
         raise LLMServiceError("LLM_API_KEY must be set when LLM_PROVIDER=openai.")
@@ -153,6 +169,8 @@ def _call_openai_compatible(user_prompt: str, settings: Settings) -> tuple[str, 
     return text, settings.llm_model
 
 
+# Pääfunktio valitsee aktiivisen LLM_PROVIDER-asetuksen ajon aikana ilman koodimuutoksia.
+# Palauttaa 4-alkioisen tuplen, jossa used_fallback on True vain offline extractive -tilassa.
 def generate_rag_answer(
     question: str,
     evidence_blocks: list[dict[str, Any]],

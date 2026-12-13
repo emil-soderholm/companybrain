@@ -1,17 +1,28 @@
+# Systemd-palveluyksikkö LXC 2 -kontin FastAPI-sovelluspalvelimelle (harri-lamp-20).
+# Tämä varmistaa, että taustapalvelu käynnistyy automaattisesti kontin uudelleenkäynnistyksen
+# jälkeen ja käynnistyy itse uudelleen mahdollisen kaatumisen sattuessa.
+
 [Unit]
 Description=Company Brain FastAPI Backend (LXC 2)
+# Odotetaan että verkkorajapinta on saanut IP-osoitteen ennen sovelluksen käynnistystä.
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
+# Ajetaan vähimmän oikeuden periaatteella eristetyllä companybrain-tunnuksella, ei koskaan rootina.
 User=companybrain
 Group=companybrain
 WorkingDirectory=/opt/companybrain/backend
+# Ladataan tietokantaosoite, CORS-asetukset ja LLM-konfiguraatio oikeuksin 600 suojatusta .env-tiedostosta.
 EnvironmentFile=/opt/companybrain/backend/.env
+# Käytetään 1 workeria (--workers 1) kontin 512 MiB muistirajan säästämiseksi (FastAPI/Uvicorn async
+# käsittelee silti rinnakkaiset pyynnöt). --forwarded-allow-ips luottaa vain LXC 1 -Nginxin välittämiin
+# asiakkaan alkuperäisiin IP- ja protokollaotsikoihin.
 ExecStart=/opt/companybrain/backend/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips=10.0.3.119,127.0.0.1
 Restart=on-failure
 RestartSec=3
+# Kovennukset: prosessi ei voi hankkia lisäoikeuksia (su/sudo) ja saa oman eristetyn /tmp-hakemiston.
 NoNewPrivileges=true
 PrivateTmp=true
 

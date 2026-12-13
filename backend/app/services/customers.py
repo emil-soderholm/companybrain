@@ -9,6 +9,8 @@ from typing import Any
 
 from psycopg.rows import dict_row
 
+# Keskitetty apuri HELSINKI_TZ takaa, että päivämäärän vaihtuminen ja sopimusten
+# voimassaolotarkistukset vastaavat aina Ember Island IT Servicesin aikavyöhykettä.
 from app.services.agreements import HELSINKI_TZ, compute_agreement_status
 from app.services.database import get_connection
 

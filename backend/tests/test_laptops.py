@@ -9,6 +9,8 @@ from app.main import app
 from app.services.laptops import search_laptops
 
 
+# Laitehaun (/api/laptops?q=...) testit: varmistavat haun toimivuuden, tyhjien hakujen 422-torjunnan,
+# 503-virhekäsittelyn ja SQL-injektiota estävän parametrisoinnin.
 client = TestClient(app)
 
 
@@ -70,6 +72,7 @@ def test_laptop_search_rejects_blank_query() -> None:
     assert response.status_code == 422
 
 
+# Tietoturva: tietokantavirheen raakaviesti ei saa vuotaa API-vastaukseen.
 @patch("app.routers.laptops.search_laptops")
 def test_laptop_search_returns_503_for_database_error(
     mock_search_laptops,
@@ -88,6 +91,7 @@ def test_laptop_search_returns_503_for_database_error(
     assert "Connection failed" not in response.text
 
 
+# Varmistaa että kaikki 5 hakukenttää (ID, sarjanumero, valmistaja, malli, tila) sidotaan SQL-parametreina.
 @patch("app.services.laptops.get_connection")
 def test_laptop_service_uses_parameterised_search(
     mock_get_connection,

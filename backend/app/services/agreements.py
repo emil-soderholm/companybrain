@@ -8,8 +8,11 @@ from psycopg.rows import dict_row
 
 from app.services.database import get_connection
 
+# Ember Island IT Services toimii Suomen ajassa (Europe/Helsinki); keskitetty aikavyöhyke
+# estää keskiyön aikavyöhykevirheet UTC-palvelimen ja paikallisen päivämäärän välillä.
 HELSINKI_TZ = ZoneInfo("Europe/Helsinki")
 
+# Hakee sopimuksen metatiedot ilman raskasta PDF BYTEA -saraketta JSON-näkymiä varten.
 AGREEMENT_DETAILS_SQL = """
     SELECT
         agreements.agreement_id,
@@ -26,6 +29,7 @@ AGREEMENT_DETAILS_SQL = """
     WHERE agreements.agreement_id = %s
 """
 
+# Hakee pelkän PDF-binäärin ja tiedostonimen vasta silloin kun teknikko painaa "Open PDF".
 AGREEMENT_PDF_SQL = """
     SELECT
         agreement_id,
@@ -36,6 +40,8 @@ AGREEMENT_PDF_SQL = """
 """
 
 
+# Keskitetty sopimuksen voimassaolosääntö: molemmat päätepäivät (valid_from ja valid_until)
+# ovat inklusiivisia (<= valid_until). Näin koko sovellus ja RAG tulkitsevat rajapäivät identtisesti.
 def compute_agreement_status(
     valid_from: date,
     valid_until: date,
@@ -88,6 +94,8 @@ def get_agreement_pdf(agreement_id: str) -> dict[str, Any] | None:
     if row is None:
         return None
 
+    # psycopg palauttaa BYTEA-sarakkeen Pythonin memoryview-muodossa; muunnetaan se
+    # tavallisiksi tavuiksi (bytes), jotta FastAPI Response osaa striimata sen sellaisenaan.
     result = dict(row)
     result["pdf_bytes"] = bytes(result["pdf_bytes"])
     return result

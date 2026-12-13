@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.services.tickets import get_ticket_details
 
+# Tikettien (/api/tickets/{id}) yksikkötestit: kattavat erityisesti demoskenaarion 4 (laitteeton
+# tiketti HD-210) ja demoskenaarion 5 (vuoronvaihtomuistio HD-230:lle perjantai-illalta).
 client = TestClient(app)
 
 TICKET_WITH_DEVICE = {
@@ -48,6 +50,7 @@ TICKET_WITHOUT_DEVICE = {
 }
 
 
+# Varmistaa että tiketti + siihen liitetty shift_handovers-lista palautuvat oikein (demoskenaario 5).
 @patch("app.routers.tickets.get_ticket_details")
 def test_ticket_details_returns_ticket_and_handovers(mock_get_ticket_details) -> None:
     mock_get_ticket_details.return_value = TICKET_WITH_DEVICE
@@ -61,6 +64,7 @@ def test_ticket_details_returns_ticket_and_handovers(mock_get_ticket_details) ->
     assert payload["handovers"][0]["source_filename"] == "shift-handover-2026-11-20.txt"
 
 
+# Varmistaa että laitteeton MFA/tili-tiketti (device_id = None, kuten HD-210) ei aiheuta virhettä (demoskenaario 4).
 @patch("app.routers.tickets.get_ticket_details")
 def test_ticket_details_supports_null_device_id(mock_get_ticket_details) -> None:
     mock_get_ticket_details.return_value = TICKET_WITHOUT_DEVICE
@@ -94,6 +98,8 @@ def test_ticket_details_returns_503_for_database_error(mock_get_ticket_details) 
     assert "Socket error" not in response.text
 
 
+# Testaa palvelukerroksen LEFT JOIN -käsittelyä: kun laitepuoli on NULL, device_model pysyy None-arvona
+# eikä None + " " + None -yhdistelmä tuota virheellistä tekstiä.
 @patch("app.services.tickets.get_connection")
 def test_ticket_details_service_handles_null_device_and_joins_handovers(
     mock_get_connection,

@@ -5,6 +5,8 @@ from datetime import datetime
 from pydantic import BaseModel
 
 
+# Vuoronvaihtomuistion malli: liitetään tikettiin jotta seuraava vuoro (esim. perjantai-illan
+# päivystäjä HD-230:ssa) näkee kirjatut huomiot suoraan tikettinäkymässä.
 class ShiftHandoverSummary(BaseModel):
     """Shift handover note linked to a support ticket."""
 
@@ -13,6 +15,9 @@ class ShiftHandoverSummary(BaseModel):
     note_text: str
 
 
+# Tiketin täydellinen vastausmalli: device_id, device_model ja device_status ovat tarkoituksella
+# valinnaisia (str | None), koska tili- ja MFA-tiketeillä (kuten HD-210) ei ole laitetta.
+# Samoin keskeneräisellä tiketillä resolution on None.
 class TicketDetails(BaseModel):
     """Detailed support ticket with customer, optional laptop, and handover notes."""
 

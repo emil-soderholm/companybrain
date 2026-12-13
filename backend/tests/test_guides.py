@@ -9,9 +9,13 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.services.guides import get_guide_details, search_guides
 
+# Tukiohjeiden PostgreSQL FTS -haun ja versiohistorian testit (erityisesti demoskenaario 3:
+# v1.0 archived Office A vs. v2.0 published Office B vs. v3.0 draft Office C).
 client = TestClient(app)
 
 
+# Varmistaa että normaali /api/guides?q=loan -haku suodattaa tulokset oletuksena published-tilaan,
+# jolloin luonnos (v3.0) ja vanhentunut versio (v1.0) eivät eksy etusivun hakutuloksiin.
 @patch("app.routers.guides.search_guides")
 def test_guides_search_defaults_to_published_status(mock_search_guides) -> None:
     mock_search_guides.return_value = [
@@ -38,6 +42,7 @@ def test_guides_search_defaults_to_published_status(mock_search_guides) -> None:
     mock_search_guides.assert_called_once_with(query="loan", guide_status="published")
 
 
+# Torjuu sekä tyhjän välilyöntihaun että tuntemattoman status-arvon 422-validointivirheellä.
 def test_guides_search_rejects_blank_query() -> None:
     response = client.get("/api/guides?q=%20%20%20")
 
@@ -51,6 +56,8 @@ def test_guides_search_rejects_invalid_status() -> None:
     assert response.status_code == 422
 
 
+# Demoskenaario 3: kun tarkastellaan historiallista päivää (?as_of=2026-11-12), palautetaan v1.0
+# ja mukana kulkee täysi versions-historia myöhempiä vertailuja varten.
 @patch("app.routers.guides.get_guide_details")
 def test_get_guide_passes_version_and_as_of_parameters(mock_get_guide_details) -> None:
     mock_get_guide_details.return_value = {
@@ -116,6 +123,7 @@ def test_guides_search_returns_503_on_database_error(mock_search_guides) -> None
     assert "Connection lost" not in response.text
 
 
+# Varmistaa että palvelu rakentaa aidon PostgreSQL websearch_to_tsquery -kyselyn ja AND status = %s -ehdon.
 @patch("app.services.guides.get_connection")
 def test_search_guides_service_uses_websearch_to_tsquery(mock_get_connection) -> None:
     connection = MagicMock()
@@ -132,6 +140,8 @@ def test_search_guides_service_uses_websearch_to_tsquery(mock_get_connection) ->
     assert params == ("loan laptop", "loan laptop", "loan laptop", "%loan laptop%", "%loan laptop%", "published")
 
 
+# Varmistaa että .md-tiedostonimellä (sisäiset Markdown-linkit) haettaessa osuu heti ensimmäinen
+# filename_slug-kysely oikeaan ohjeeseen (GUIDE-103).
 @patch("app.services.guides.get_connection")
 def test_get_guide_details_service_resolves_slug_first(mock_get_connection) -> None:
     connection = MagicMock()

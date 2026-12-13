@@ -4,11 +4,15 @@ from datetime import datetime
 from pydantic import BaseModel
 
 
+# Pydantic-mallit määrittävät laiterekisterin JSON-rajapinnan ja generoivat automaattisesti
+# OpenAPI-kuvauksen frontend-kehitystä (client/src/api/types.ts) varten.
 class LaptopSummary(BaseModel):
     """Laptop fields returned by the search endpoint."""
 
     device_id: str
     customer_id: str
+    # Omistavan organisaation nimi liitetään jo hakuvaiheessa, jotta teknikko näkee heti
+    # kenelle laite kuuluu ilman erillistä asiakaskutsua (vaatimus 1.1).
     organisation_name: str
     manufacturer: str
     model: str
@@ -31,6 +35,7 @@ class LinkedTicketSummary(BaseModel):
     opened_at: datetime
     title: str
     status: str
+    # Avoinna tai työn alla olevilla tiketeillä ei vielä ole ratkaisutekstiä (None -> null).
     resolution: str | None
 
 
@@ -46,4 +51,5 @@ class LaptopDetails(BaseModel):
     operating_system: str
     site: str
     status: str
+    # Laitteen kortille kootaan suoraan kaikki siihen linkitetyt tukipyynnöt aikajärjestyksessä.
     tickets: list[LinkedTicketSummary]

@@ -4,10 +4,18 @@
 -- Idempotent DDL for all core, versioning, RAG Full-Text Search, and optional tables.
 -- Run with:
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/sql/schema.sql
+--
+-- Suomenkielinen arkkitehtuurikuvaus:
+-- Tämä idempotentti SQL-tiedosto (CREATE TABLE/INDEX IF NOT EXISTS) luo koko Company Brainin
+-- relaatiotietokantamallin. Rakenne on suunniteltu niin, että kaikki taulut linkittyvät tiukasti
+-- asiakkaaseen (customer_id), mutta tukevat samalla erikoistapauksia kuten laitteettomia
+-- tikettejä, PDF-binäärien tallennusta ja versioitujen ohjeiden täystekstihakua (FTS).
 
 -- ---------------------------------------------------------------------------
 -- 1. Customers
 -- ---------------------------------------------------------------------------
+-- Asiakasorganisaatioiden päätaulu. CHECK (btrim(...) <> '') estää tyhjien välilyöntimerkkijonojen
+-- tallentumisen tietokantaan vaikka syöte läpäisisi alustavan tarkistuksen.
 CREATE TABLE IF NOT EXISTS customers (
     customer_id       TEXT PRIMARY KEY CHECK (btrim(customer_id) <> ''),
     organisation_name TEXT NOT NULL CHECK (btrim(organisation_name) <> ''),
@@ -16,12 +24,15 @@ CREATE TABLE IF NOT EXISTS customers (
     created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Indeksi LOWER(organisation_name) nopeuttaa kirjainkoosta riippumatonta asiakashakua.
 CREATE INDEX IF NOT EXISTS idx_customers_org_name_lower
     ON customers (LOWER(organisation_name));
 
 -- ---------------------------------------------------------------------------
 -- 2. Laptops
 -- ---------------------------------------------------------------------------
+-- Jokainen kannettava kuuluu tarkalleen yhdelle asiakkaalle (NOT NULL + FOREIGN KEY).
+-- ON DELETE RESTRICT estää asiakkaan vahingossa poistamisen jos hänellä on vielä laitteita.
 CREATE TABLE IF NOT EXISTS laptops (
     device_id        TEXT PRIMARY KEY CHECK (btrim(device_id) <> ''),
     customer_id      TEXT NOT NULL REFERENCES customers(customer_id)
@@ -46,6 +57,8 @@ CREATE INDEX IF NOT EXISTS idx_laptops_status
 -- ---------------------------------------------------------------------------
 -- Note: device_id is nullable for account/MFA tickets without a hardware device
 -- (e.g. HD-210 and HD-221).
+-- Vierasavain device_id sallii NULL-arvon (ja ON DELETE SET NULL), koska tili- ja
+-- MFA-tiketit (kuten HD-210) liittyvät asiakkaaseen ilman yksittäistä kannettavaa.
 CREATE TABLE IF NOT EXISTS support_tickets (
     ticket_id   TEXT PRIMARY KEY CHECK (btrim(ticket_id) <> ''),
     customer_id TEXT NOT NULL REFERENCES customers(customer_id)
@@ -63,6 +76,7 @@ CREATE TABLE IF NOT EXISTS support_tickets (
 CREATE INDEX IF NOT EXISTS idx_support_tickets_customer_opened
     ON support_tickets (customer_id, opened_at DESC);
 
+-- Osittainen indeksi (WHERE device_id IS NOT NULL) säästää levytilaa ja nopeuttaa laitekohtaista hakua.
 CREATE INDEX IF NOT EXISTS idx_support_tickets_device_opened
     ON support_tickets (device_id, opened_at DESC)
     WHERE device_id IS NOT NULL;
@@ -74,6 +88,9 @@ CREATE INDEX IF NOT EXISTS idx_support_tickets_status
 -- 4. Support Agreements (PDF Metadata + Raw Binary + Extracted Text)
 -- ---------------------------------------------------------------------------
 -- Agreement end dates (valid_until) are inclusive.
+-- Alkuperäinen PDF-tiedosto tallennetaan BYTEA-sarakkeeseen suoraan PostgreSQL:ään eikä
+-- tiedostojärjestelmään, jotta LXC 2 (API) pysyy täysin tilattomana eikä vaadi jaettua levyä.
+-- extracted_text säilyttää pypdf:llä irrotetun tekstin tarkistuksia ja RAG-indeksointia varten.
 CREATE TABLE IF NOT EXISTS agreements (
     agreement_id   TEXT PRIMARY KEY CHECK (btrim(agreement_id) <> ''),
     customer_id    TEXT NOT NULL REFERENCES customers(customer_id)
@@ -97,6 +114,9 @@ CREATE INDEX IF NOT EXISTS idx_agreements_customer_validity
 -- ---------------------------------------------------------------------------
 -- Stores multiple revisions per guide_id (e.g. GUIDE-101 v1.0 archived,
 -- v2.0 published, v3.0 draft) while enforcing at most one published revision.
+-- GENERATED ALWAYS AS ... STORED laskee hakutermin painotetun tsvectorin automaattisesti
+-- (otsikko painolla 'A' ja runkoteksti painolla 'B'), joten FTS-hakulogiikka on nopeaa
+-- eikä vaadi erillisiä triggereitä tai manuaalista indeksin ylläpitoa sovelluskoodissa.
 CREATE TABLE IF NOT EXISTS guides (
     id              SERIAL PRIMARY KEY,
     guide_id        TEXT NOT NULL CHECK (btrim(guide_id) <> ''),
@@ -119,6 +139,8 @@ CREATE TABLE IF NOT EXISTS guides (
     )
 );
 
+-- Osittainen uniikki-indeksi takaa tietokantatasolla, ettei samasta ohjeesta voi vahingossa
+-- olla yhtä aikaa julkaistuna (published) useampaa versiota (esim. v2.0 ja v3.0).
 CREATE UNIQUE INDEX IF NOT EXISTS idx_guides_one_published_per_guide
     ON guides (guide_id)
     WHERE status = 'published';
@@ -126,6 +148,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_guides_one_published_per_guide
 CREATE INDEX IF NOT EXISTS idx_guides_status
     ON guides (status);
 
+-- GIN-indeksi on PostgreSQL:n standardiratkaisu tsvector-täystekstihaun nopeuttamiseen.
 CREATE INDEX IF NOT EXISTS idx_guides_search_vector
     ON guides USING GIN (search_vector);
 
@@ -134,6 +157,9 @@ CREATE INDEX IF NOT EXISTS idx_guides_search_vector
 -- ---------------------------------------------------------------------------
 -- Stores heading-split guide sections, agreement sections, and handover notes
 -- with source metadata and citation links.
+-- Yhdistetty RAG-hakutaulu: ohjeet, sopimukset ja vuoronvaihtomuistiot pilkotaan
+-- otsikkotason palasiksi, jotta kielimallille voidaan syöttää vain tarkimmat osuudet
+-- valmiiden lähdelinkkien (source_link) kera ilman raskasta vektoritietokantaa.
 CREATE TABLE IF NOT EXISTS document_chunks (
     id             SERIAL PRIMARY KEY,
     source_type    TEXT NOT NULL CHECK (source_type IN ('guide', 'agreement', 'handover')),
@@ -171,6 +197,8 @@ CREATE INDEX IF NOT EXISTS idx_document_chunks_filter
 -- ---------------------------------------------------------------------------
 -- Records point-in-time loan unit stock observations; technicians must still
 -- confirm real-time availability before promising pickup.
+-- Pisteajallinen inventaariotilannekuva: erillinen taulu helpottaa varastosaldon ja
+-- tarkastusleiman (last_checked_at) erottamista reaaliaikaisesta lupauksesta.
 CREATE TABLE IF NOT EXISTS loan_inventory (
     loan_device_id  TEXT PRIMARY KEY CHECK (btrim(loan_device_id) <> ''),
     model           TEXT NOT NULL,
@@ -186,6 +214,8 @@ CREATE INDEX IF NOT EXISTS idx_loan_inventory_status
 -- ---------------------------------------------------------------------------
 -- 8. Shift Handovers (Optional Sample Data)
 -- ---------------------------------------------------------------------------
+-- Vuoronvaihtomuistiot liitetään valinnaisesti tikettiin, asiakkaaseen ja laitteeseen
+-- ON DELETE SET NULL -ehdolla, jotta lokimerkintä säilyy historiana vaikka kohde poistettaisiin.
 CREATE TABLE IF NOT EXISTS shift_handovers (
     id              SERIAL PRIMARY KEY,
     source_filename TEXT NOT NULL UNIQUE,

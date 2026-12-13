@@ -2,8 +2,16 @@
 # Replace <LXC2_IP> (10.0.3.120 on Group 7) before enabling on LXC 1.
 # Both HTTP (port 80, used by Proxmox NAT http://vamk.net:33019) and HTTPS (port 443)
 # are served directly without a 301 redirect on port 80 so external NAT port mapping works.
+#
+# --- Suomenkielinen selitys ---
+# Tämä mallitiedosto kuvaa LXC 1 -käänteisvälityspalvelimen (reverse proxy) rakenteen.
+# Nginx toimii ainoana ulospäin näkyvänä pisteenä: se palvelee React-web-sovelluksen
+# ja välittää /api/-kutsut suojattuun sisäverkkoon LXC 2 -kontille.
 
 server {
+    # Kuunnellaan sekä porttia 80 (tarvitaan Proxmoxin NAT-ohjaukseen http://vamk.net:33019)
+    # että porttia 443 (sisäinen TLS/HTTPS + HTTP/2). Portin 80 pyyntöjä ei ohjata
+    # pakolla 301-koodilla HTTPS:ään, koska ulkoinen NAT päättyy porttiin 80.
     listen 80 default_server;
     listen 443 ssl default_server;
     http2 on;
@@ -11,15 +19,18 @@ server {
     server_name _;
 
     # Self-signed or internal CA TLS certificate generated on LXC 1 (never commit .key files)
+    # Käytetään vain moderneja TLS 1.2 / 1.3 -protokollia salauksen turvaamiseksi.
     ssl_certificate     /etc/ssl/certs/companybrain.crt;
     ssl_certificate_key /etc/ssl/private/companybrain.key;
     ssl_protocols       TLSv1.2 TLSv1.3;
 
+    # Perustason tietoturvaotsikot estävät MIME-tyypin arvailun ja ulkopuolisen iframe-upotuksen.
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "SAMEORIGIN" always;
     client_max_body_size 20m;
 
     # Static Web Frontend (built via `VITE_API_BASE_URL=/api npm run build:web` from client/)
+    # Koska API on saman originin /api/-polussa, selain ei tarvitse erillisiä CORS-pyyntöjä.
     root /var/www/companybrain;
     index index.html;
 
@@ -27,14 +38,18 @@ server {
     location /api/ {
         proxy_pass http://<LXC2_IP>:8000/api/;
         proxy_http_version 1.1;
+        # Välitetään asiakkaan alkuperäinen Host, IP-osoite ja protokolla FastAPI/Uvicornille.
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        # Korotettu 120s aikakatkaisu estää 504 Gateway Timeout -virheen, kun POST /api/ask
+        # odottaa kielimallilta vastausta hitaammillakin pilvi- tai paikallismalleilla.
         proxy_read_timeout 120s;
     }
 
     # Immutable hashed Vite assets
+    # Viten tuottamissa tiedostonimissä on sisältötiiviste (hash), joten selain voi välimuistittaa ne turvallisesti.
     location /assets/ {
         expires 7d;
         add_header Cache-Control "public, immutable";
@@ -42,6 +57,8 @@ server {
     }
 
     # SPA client-side route fallback
+    # Jos käyttäjä päivittää selaimen alasivulla (esim. /customers/CUST-002), palautetaan
+    # index.html jotta React Router pystyy reitittämään näkymän selaimessa 404-virheen sijaan.
     location / {
         try_files $uri $uri/ /index.html;
     }

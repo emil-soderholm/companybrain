@@ -3,6 +3,8 @@
 from app.config import Settings
 
 
+# Testaa Settings-konfiguraatioluokkaa (_env_file=None eristää testit kehittäjän omasta .env-tiedostosta,
+# jotta paikalliset ympäristömuuttujat eivät riko deterministisiä yksikkötestejä).
 def test_settings_have_safe_defaults() -> None:
     """Settings should provide safe local development defaults."""
     settings = Settings(_env_file=None)
@@ -19,6 +21,7 @@ def test_settings_have_safe_defaults() -> None:
     assert settings.llm_api_key == ""
 
 
+# Varmistaa että pilkuilla ja välilyönneillä erotettu CORS-merkkijono siistiytyy puhtaaksi listaksi.
 def test_cors_origins_are_split_and_cleaned(monkeypatch) -> None:
     """Comma-separated CORS origins should become a clean list."""
     monkeypatch.setenv(
@@ -37,6 +40,8 @@ def test_cors_origins_are_split_and_cleaned(monkeypatch) -> None:
     ]
 
 
+# Varmistaa että tuotannon DATABASE_URL- ja LLM-asetukset voidaan ylikirjoittaa ympäristömuuttujilla
+# ilman koodimuutoksia (esim. LXC 2:n systemd EnvironmentFile -tiedostossa).
 def test_database_url_can_be_overridden(monkeypatch) -> None:
     """DATABASE_URL should override its development default."""
     test_database_url = (
