@@ -1,5 +1,5 @@
 // Vastaa laitteiden hakemisesta sekä laitetietojen ja tukipyyntöjen näyttämisestä.
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, getLaptopDetails, searchLaptops } from "../api/client";
 import type { LaptopDetails, LaptopSummary } from "../api/types";
 
@@ -23,7 +23,12 @@ function formatStatus(status: string) {
   return status.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase());
 }
 
-export default function Devices() {
+type DevicesProps = {
+  initialDeviceId?: string;
+  onViewCustomer: (customerId: string) => void;
+};
+
+export default function Devices({ initialDeviceId, onViewCustomer }: DevicesProps) {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState<SearchState>({ status: "idle" });
   const [details, setDetails] = useState<DetailsState | null>(null);
@@ -32,6 +37,7 @@ export default function Devices() {
   const detailsDialog = useRef<HTMLDialogElement>(null);
   const detailsHeading = useRef<HTMLHeadingElement>(null);
   const detailsTrigger = useRef<HTMLButtonElement | null>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const pointerStartedOnBackdrop = useRef(false);
   const trimmedQuery = query.trim();
   const selectedDeviceId = details?.deviceId;
@@ -65,18 +71,19 @@ export default function Devices() {
   }, []);
 
   // Sulkee sivupaneelin ja palauttaa kohdistuksen alkuperäiseen painikkeeseen.
-  function closeDetails() {
+  const closeDetails = useCallback(() => {
     activeDetailsRequest.current?.abort();
     activeDetailsRequest.current = null;
     if (detailsDialog.current?.open) {
       detailsDialog.current.close();
-      detailsTrigger.current?.focus({ preventScroll: true });
+      (detailsTrigger.current ?? searchInput.current)?.focus({ preventScroll: true });
     }
+    detailsTrigger.current = null;
     setDetails(null);
-  }
+  }, []);
 
   // Hakee valitun laitteen tarkemmat tiedot ja tukipyynnöt.
-  async function viewDetails(deviceId: string) {
+  const viewDetails = useCallback(async (deviceId: string) => {
     activeDetailsRequest.current?.abort();
     const controller = new AbortController();
     activeDetailsRequest.current = controller;
@@ -104,7 +111,12 @@ export default function Devices() {
         activeDetailsRequest.current = null;
       }
     }
-  }
+  }, [closeDetails]);
+
+  // Avaa Customers-näkymästä valitun laitteen suoraan.
+  useEffect(() => {
+    if (initialDeviceId) void viewDetails(initialDeviceId);
+  }, [initialDeviceId, viewDetails]);
 
   // Suorittaa laitehaun ja keskeyttää mahdollisen aikaisemman hakupyynnön.
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -155,6 +167,7 @@ export default function Devices() {
         <div className="mt-2 grid gap-2 @xs:grid-cols-[minmax(0,1fr)_auto]">
           <input
             id="device-search"
+            ref={searchInput}
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -291,7 +304,7 @@ export default function Devices() {
             )}
             {details.status === "complete" && (
               <dl className="mt-4 grid gap-3 text-sm text-slate-900 @xs:grid-cols-2 @lg:grid-cols-3">
-                {[
+                {([
                   ["Device ID", details.device.device_id],
                   ["Manufacturer", details.device.manufacturer],
                   ["Model", details.device.model],
@@ -299,9 +312,18 @@ export default function Devices() {
                   ["Operating system", details.device.operating_system],
                   ["Status", formatStatus(details.device.status)],
                   ["Organisation", details.device.organisation_name],
-                  ["Customer ID", details.device.customer_id],
+                  ["Customer ID", (
+                    <button
+                      type="button"
+                      onClick={() => onViewCustomer(details.device.customer_id)}
+                      aria-label={`View customer ${details.device.customer_id}`}
+                      className="font-medium text-slate-900 underline underline-offset-2 hover:text-slate-600"
+                    >
+                      {details.device.customer_id}
+                    </button>
+                  )],
                   ["Site", details.device.site],
-                ].map(([label, value]) => (
+                ] as const).map(([label, value]) => (
                   <div key={label}>
                     <dt className="text-slate-600">{label}</dt>
                     <dd>{value}</dd>

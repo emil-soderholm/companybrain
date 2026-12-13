@@ -1,7 +1,8 @@
 // Vastaa asiakkaiden hakemisesta ja asiakastietojen näyttämisestä.
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { ApiError, searchCustomers } from "../api/client";
-import type { CustomerSummary } from "../api/types";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { ApiError, getCustomerDetails, searchCustomers } from "../api/client";
+import type { CustomerDetails, CustomerSummary } from "../api/types";
+import CustomerRecords from "../components/CustomerRecords";
 
 type SearchState =
   | { status: "idle" }
@@ -9,17 +10,35 @@ type SearchState =
   | { status: "error"; message: string }
   | { status: "complete"; customers: CustomerSummary[] };
 
-export default function Customers() {
+type DetailsState =
+  | { status: "loading"; customerId: string }
+  | { status: "error"; customerId: string; message: string }
+  | { status: "complete"; customerId: string; customer: CustomerDetails };
+
+type CustomersProps = {
+  initialCustomerId?: string;
+  onViewDevice: (deviceId: string) => void;
+};
+
+export default function Customers({ initialCustomerId, onViewDevice }: CustomersProps) {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState<SearchState>({ status: "idle" });
-  const [selectedCustomer, setSelectedCustomer] = useState<CustomerSummary | null>(null);
+  const [details, setDetails] = useState<DetailsState | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
+  const activeDetailsRequest = useRef<AbortController | null>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const detailsDialog = useRef<HTMLDialogElement>(null);
   const detailsHeading = useRef<HTMLHeadingElement>(null);
   const detailsTrigger = useRef<HTMLButtonElement | null>(null);
   const pointerStartedOnBackdrop = useRef(false);
   const trimmedQuery = query.trim();
-  const detailsOpen = selectedCustomer !== null;
+  const detailsOpen = details !== null;
+  const selectedCustomerId = details?.customerId;
+  const selectedCustomer = details?.status === "complete"
+    ? details.customer
+    : search.status === "complete"
+      ? search.customers.find((customer) => customer.customer_id === selectedCustomerId)
+      : undefined;
 
   // Avaa sivupaneelin, lukitsee taustan vierityksen ja hallitsee kohdistusta.
   useLayoutEffect(() => {
@@ -38,22 +57,55 @@ export default function Customers() {
     };
   }, [detailsOpen]);
 
-  // Keskeyttää keskeneräisen hakupyynnön sivulta poistuttaessa.
+  // Keskeyttää keskeneräiset pyynnöt sivulta poistuttaessa.
   useEffect(() => {
     return () => {
       activeRequest.current?.abort();
       activeRequest.current = null;
+      activeDetailsRequest.current?.abort();
+      activeDetailsRequest.current = null;
     };
   }, []);
 
   // Sulkee sivupaneelin ja palauttaa kohdistuksen alkuperäiseen painikkeeseen.
   function closeDetails() {
+    activeDetailsRequest.current?.abort();
+    activeDetailsRequest.current = null;
     detailsDialog.current?.close();
-    detailsTrigger.current?.focus({ preventScroll: true });
+    (detailsTrigger.current ?? searchInput.current)?.focus({ preventScroll: true });
     detailsTrigger.current = null;
     pointerStartedOnBackdrop.current = false;
-    setSelectedCustomer(null);
+    setDetails(null);
   }
+
+  // Hakee valitun asiakkaan tiedot ja ohittaa vanhentuneet vastaukset.
+  const viewDetails = useCallback(async (customerId: string) => {
+    activeDetailsRequest.current?.abort();
+    const controller = new AbortController();
+    activeDetailsRequest.current = controller;
+    setDetails({ status: "loading", customerId });
+
+    try {
+      const customer = await getCustomerDetails(customerId, controller.signal);
+      if (activeDetailsRequest.current === controller) {
+        setDetails({ status: "complete", customerId, customer });
+      }
+    } catch (error) {
+      if (activeDetailsRequest.current === controller) {
+        setDetails({
+          status: "error",
+          customerId,
+          message: error instanceof ApiError ? error.message : "Please try again.",
+        });
+      }
+    } finally {
+      if (activeDetailsRequest.current === controller) activeDetailsRequest.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (initialCustomerId) void viewDetails(initialCustomerId);
+  }, [initialCustomerId, viewDetails]);
 
   // Suorittaa asiakashaun ja keskeyttää mahdollisen aikaisemman hakupyynnön.
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -103,6 +155,7 @@ export default function Customers() {
         <div className="mt-2 grid gap-2 @xs:grid-cols-[minmax(0,1fr)_auto]">
           <input
             id="customer-search"
+            ref={searchInput}
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -157,11 +210,11 @@ export default function Customers() {
                 type="button"
                 aria-label={`View details for ${customer.customer_id}`}
                 aria-haspopup="dialog"
-                aria-expanded={selectedCustomer?.customer_id === customer.customer_id}
-                aria-controls={selectedCustomer?.customer_id === customer.customer_id ? "customer-details" : undefined}
+                aria-expanded={selectedCustomerId === customer.customer_id}
+                aria-controls={selectedCustomerId === customer.customer_id ? "customer-details" : undefined}
                 onClick={(event) => {
                   detailsTrigger.current = event.currentTarget;
-                  setSelectedCustomer(customer);
+                  void viewDetails(customer.customer_id);
                 }}
                 className="mt-4 rounded-md border border-stone-300 px-3 py-2 text-sm font-medium text-slate-900 hover:bg-stone-50"
               >
@@ -172,7 +225,7 @@ export default function Customers() {
         </ul>
       )}
 
-      {selectedCustomer && (
+      {details && (
         <dialog
           id="customer-details"
           ref={detailsDialog}
@@ -202,7 +255,7 @@ export default function Customers() {
                 tabIndex={-1}
                 className="min-w-0 text-lg font-semibold text-slate-900"
               >
-                {selectedCustomer.organisation_name}
+                {selectedCustomer?.organisation_name ?? details.customerId}
               </h2>
               <button
                 type="button"
@@ -212,7 +265,7 @@ export default function Customers() {
                 Close details
               </button>
             </div>
-            <dl className="mt-4 grid gap-3 text-sm text-slate-900 @xs:grid-cols-2 @lg:grid-cols-3">
+            {selectedCustomer && <dl className="mt-4 grid gap-3 text-sm text-slate-900 @xs:grid-cols-2 @lg:grid-cols-3">
               <div>
                 <dt className="text-slate-600">Customer ID</dt>
                 <dd>{selectedCustomer.customer_id}</dd>
@@ -225,7 +278,25 @@ export default function Customers() {
                 <dt className="text-slate-600">Site</dt>
                 <dd>{selectedCustomer.site}</dd>
               </div>
-            </dl>
+            </dl>}
+            {details.status === "loading" && (
+              <p role="status" className="mt-6 text-sm text-slate-600">Loading customer details…</p>
+            )}
+            {details.status === "error" && (
+              <div className="mt-6 rounded-md border border-stone-200 bg-white p-3 text-sm">
+                <p role="alert">Could not load customer details. {details.message}</p>
+                <button
+                  type="button"
+                  onClick={() => void viewDetails(details.customerId)}
+                  className="mt-2 font-medium underline underline-offset-2"
+                >
+                  Try again
+                </button>
+              </div>
+            )}
+            {details.status === "complete" && (
+              <CustomerRecords customer={details.customer} onViewDevice={onViewDevice} />
+            )}
           </div>
         </dialog>
       )}
