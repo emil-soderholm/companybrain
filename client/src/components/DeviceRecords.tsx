@@ -1,4 +1,4 @@
-// Näyttää laitteen tiedot ja tiketit sekä normaalissa näkymässä että lähdepaneelissa.
+// Näyttää laitteen tiedot ja tiketit myös Ask-lähdepaneelissa.
 import type { LaptopDetails } from "../api/types";
 
 const ticketDateFormatter = new Intl.DateTimeFormat("en-GB", {

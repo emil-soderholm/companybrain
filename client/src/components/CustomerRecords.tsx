@@ -1,4 +1,4 @@
-// Näyttää asiakkaan tukisopimukset, rekisteröidyt laitteet ja tukipyynnöt.
+// Näyttää asiakkaan sopimukset, laitteet ja tiketit.
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { getAgreementPdfUrl, openAgreementPdf } from "../api/client";
 import type { CustomerAgreementSummary, CustomerDetails } from "../api/types";
@@ -40,7 +40,7 @@ function AgreementPdf({ agreement }: { agreement: CustomerAgreementSummary }) {
   const [failed, setFailed] = useState(false);
   const label = `Open PDF for ${agreement.agreement_id} (opens in browser)`;
 
-  // Näyttää virheen, jos työpöytäsovellus ei saa PDF:ää avattua.
+  // Näyttää virheen, jos PDF:n avaaminen epäonnistuu.
   async function openPdf() {
     setOpening(true);
     setFailed(false);
@@ -79,7 +79,7 @@ export default function CustomerRecords({ customer, onViewDevice, agreementId }:
 }) {
   const citedAgreement = useRef<HTMLHeadingElement>(null);
 
-  // Kohdistaa Ask-viitteen osoittamaan sopimukseen sivupaneelissa.
+  // Kohdistaa paneelin viitattuun sopimukseen.
   useLayoutEffect(() => {
     citedAgreement.current?.focus();
     citedAgreement.current?.scrollIntoView({ block: "nearest" });

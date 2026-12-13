@@ -1,9 +1,9 @@
-// Kokoaa Reactin ja Tailwindin sekä välittää kehityksen API-pyynnöt FastAPIlle.
+// Ottaa Reactin ja Tailwindin käyttöön ja välittää kehityksen API-pyynnöt.
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-// Suhteelliset tiedostopolut toimivat sekä Electronissa että Nginxillä.
+// Suhteelliset tiedostopolut toimivat myös Electronissa.
 export default defineConfig({
   base: "./",
   plugins: [react(), tailwindcss()],

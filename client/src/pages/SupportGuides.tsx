@@ -1,4 +1,4 @@
-// Hakee julkaistut tukiohjeet ja näyttää valitun oppaan.
+// Hakee julkaistut ohjeet ja näyttää valitun ohjeen.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, getGuideDetails, searchGuides } from "../api/client";
 import type { GuideDetails, GuideSummary } from "../api/types";
@@ -30,7 +30,7 @@ export default function SupportGuides() {
   const guideOpen = reader !== null;
   const selectedGuideRef = reader?.status === "complete" ? reader.guide.guide_id : reader?.guideRef;
 
-  // Avaa sivupaneelin, lukitsee taustan vierityksen ja kohdistaa otsikkoon.
+  // Avaa sivupaneelin ja estää taustan vierittämisen.
   useLayoutEffect(() => {
     const dialog = guideDialog.current;
     if (!guideOpen || !dialog) return;
@@ -47,7 +47,7 @@ export default function SupportGuides() {
     };
   }, [guideOpen]);
 
-  // Keskeyttää keskeneräiset API-pyynnöt sivulta poistuttaessa.
+  // Peruuttaa keskeneräiset pyynnöt näkymästä poistuttaessa.
   useEffect(() => {
     return () => {
       searchRequest.current?.abort();
@@ -57,7 +57,7 @@ export default function SupportGuides() {
     };
   }, []);
 
-  // Peruuttaa ohjepyynnön ja palauttaa kohdistuksen avauspainikkeeseen.
+  // Sulkee ohjeen, peruuttaa pyynnön ja palauttaa kohdistuksen.
   function closeGuide() {
     guideRequest.current?.abort();
     guideRequest.current = null;
@@ -68,7 +68,7 @@ export default function SupportGuides() {
     setReader(null);
   }
 
-  // Haku alkaa lomakkeen lähetyksestä. Uusi hakusana peruuttaa edellisen pyynnön.
+  // Peruuttaa vanhan haun ja hakee ohjeet.
   async function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!trimmedQuery) return;
@@ -91,7 +91,7 @@ export default function SupportGuides() {
     }
   }
 
-  // Avaa uuden ohjeen lukijaan ja ohittaa edellisen pyynnön vastauksen.
+  // Hakee valitun ohjeen ja ohittaa vanhat vastaukset.
   async function viewGuide(guideRef: string) {
     guideRequest.current?.abort();
     const request = new AbortController();

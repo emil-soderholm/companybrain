@@ -1,5 +1,4 @@
-// Määrittelee backendin palauttamien tietojen TypeScript-tyypit.
-// Samoja tietotyyppejä käytetään selain- ja työpöytäsovelluksessa.
+// Määrittelee backendilta saatavien tietojen TypeScript-tyypit.
 
 export interface HealthResponse {
   status: string;

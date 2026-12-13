@@ -1,4 +1,4 @@
-// Näyttää viitatun tietueen sivupaneelissa Ask-näkymän päällä.
+// Näyttää valitun lähteen sivupaneelissa.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, getCustomerDetails, getGuideDetails, getLaptopDetails, getLoanInventory, getTicketDetails } from "../api/client";
 import type { CitationTarget } from "../api/askSources";
@@ -16,7 +16,7 @@ type SourceResult =
   | { status: "ticket"; ticket: TicketDetails }
   | { status: "inventory"; inventory: LoanInventoryResponse };
 
-// Valitsee tietuetyypille jaetun API-kutsun, jotta lähteet haetaan samoilla tarkistuksilla.
+// Hakee lähteen tiedot sen tyypin perusteella.
 async function loadSource(source: CitationTarget, signal: AbortSignal): Promise<SourceResult> {
   switch (source.type) {
     case "customer":
@@ -60,7 +60,7 @@ export default function AskSourceDetails({ source, trigger, onViewSource, onClos
   const headingRef = useRef<HTMLHeadingElement>(null);
   const detail = loaded?.source === source ? loaded.detail : null;
 
-  // Säilyttää Ask-vastauksen vierityskohdan ja palauttaa kohdistuksen avauspainikkeeseen.
+  // Säilyttää vierityskohdan ja palauttaa kohdistuksen avauspainikkeeseen.
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -84,7 +84,7 @@ export default function AskSourceDetails({ source, trigger, onViewSource, onClos
     headingRef.current?.focus({ preventScroll: true });
   }, [source]);
 
-  // Keskeyttää lähdepyynnön, kun paneeli suljetaan tai haku uusitaan.
+  // Peruuttaa lähdehaun paneelin sulkeutuessa tai haun vaihtuessa.
   useEffect(() => {
     const controller = new AbortController();
     void loadSource(source, controller.signal).then((detail) => {

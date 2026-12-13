@@ -1,4 +1,4 @@
-// Hallitsee sovelluksen näkymiä ja tietueiden välistä navigointia.
+// Hallitsee aktiivista näkymää ja navigointia.
 import { useState } from "react";
 import Layout from "./components/Layout";
 import Sidebar, { type NavSection } from "./components/Sidebar";
@@ -11,7 +11,7 @@ type View = { section: NavSection; recordId?: string };
 
 export default function App() {
   const [view, setView] = useState<View>({ section: "devices" });
-  // Säilyttää viimeisimmän Ask-vastauksen myös näkymää vaihdettaessa.
+  // Säilyttää Ask-vastauksen näkymää vaihdettaessa.
   const [askResult, setAskResult] = useState<AskResult | null>(null);
 
   return (

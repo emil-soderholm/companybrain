@@ -1,10 +1,10 @@
-// Ask-rajapinnan ja lähdetietueiden vastausmallit.
+// Määrittelee Ask-rajapinnan tietotyypit.
 export interface AskRequest {
   question: string;
   as_of?: string | null;
 }
 
-// Viitenumero yhdistää vastaustekstin, lähdekortin ja avattavan tietueen.
+// Viitenumero yhdistää vastauksen ja lähteen.
 export interface AskCitation {
   index: number;
   source_type: string;

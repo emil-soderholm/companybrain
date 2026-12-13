@@ -1,4 +1,4 @@
-// Jakaa sivupalkin ja sisältöalueen niin, että kapeassa ikkunassa ne pinoutuvat.
+// Määrittelee sivuvalikon ja sisältöalueen asettelun.
 import type { ReactNode } from "react";
 
 type LayoutProps = {

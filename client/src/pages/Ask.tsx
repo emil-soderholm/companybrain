@@ -1,4 +1,4 @@
-// Lähettää kysymyksen ja näyttää viimeisimmän lähteistetyn vastauksen.
+// Lähettää kysymyksen backendille ja näyttää vastauksen.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ApiError, askCompanyBrain } from "../api/client";
 import { citationTarget, type CitationTarget } from "../api/askSources";
@@ -24,7 +24,7 @@ export default function Ask({ result, onResult }: AskProps) {
   const question = query.trim();
   const tooLong = [...question].length > 1000;
   const response = result?.response;
-  // Vain tarkistetut viitteet saavat avauspainikkeen tekstissä ja lähdelistassa.
+  // Lisää avauspainikkeet vain tarkistetuille lähteille.
   const { targets, indices } = useMemo(() => {
     const targets = new Map<number, CitationTarget>();
     response?.citations.forEach((citation) => {
@@ -34,13 +34,13 @@ export default function Ask({ result, onResult }: AskProps) {
     return { targets, indices: new Set(targets.keys()) };
   }, [response]);
 
-  // Keskeyttää keskeneräisen kysymyksen näkymästä poistuttaessa.
+  // Peruuttaa keskeneräisen pyynnön näkymästä poistuttaessa.
   useEffect(() => () => {
     activeRequest.current?.abort();
     activeRequest.current = null;
   }, []);
 
-  // Uusi kysymys korvaa aiemman ja vain aktiivinen pyyntö voi päivittää vastauksen.
+  // Lähettää uuden kysymyksen ja estää vanhan vastauksen näyttämisen.
   async function submitQuestion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!question || tooLong) return;
