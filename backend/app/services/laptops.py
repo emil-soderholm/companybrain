@@ -7,6 +7,9 @@ from psycopg.rows import dict_row
 from app.services.database import get_connection
 
 
+# Laitehaku liittää mukaan omistavan asiakkaan nimen JOIN-lauseella yhdellä kyselyllä,
+# jotta hakutulos näyttää heti kenelle kannettava kuuluu ilman ylimääräisiä N+1-kutsuja.
+# LIMIT 50 suojaa käyttöliittymää ja muistia liian suurilta tulosjoukoilta.
 LAPTOP_SEARCH_SQL = """
     SELECT
         laptops.device_id,
@@ -29,6 +32,7 @@ LAPTOP_SEARCH_SQL = """
     ORDER BY laptops.device_id
     LIMIT 50
 """
+# Yksittäisen laitteen perustietokysely tarkalla ensiöavaimella (device_id).
 LAPTOP_DETAILS_SQL = """
     SELECT
         laptops.device_id,
@@ -47,6 +51,8 @@ LAPTOP_DETAILS_SQL = """
 """
 
 
+# Laitteeseen linkitetyt tiketit haetaan erillisellä kyselyllä uusimmasta vanhimpaan,
+# jotta useat tiketit eivät monista saman laitteen ja asiakkaan rivejä SQL-liitoksessa.
 LAPTOP_TICKETS_SQL = """
     SELECT
         ticket_id,
@@ -61,8 +67,10 @@ LAPTOP_TICKETS_SQL = """
 
 def search_laptops(query: str) -> list[dict[str, Any]]:
     """Search laptops and include their owning customer."""
+    # Ympäröidään hakutermi prosenttimerkeillä osittaista ILIKE-osumaakin varten.
     search_pattern = f"%{query.strip()}%"
 
+    # dict_row muuntaa tulosrivit suoraan Pydantic-skeeman hyväksymiksi sanakirjoiksi.
     with get_connection() as connection:
         with connection.cursor(row_factory=dict_row) as cursor:
             cursor.execute(
@@ -81,6 +89,8 @@ def search_laptops(query: str) -> list[dict[str, Any]]:
 
 def get_laptop_details(device_id: str) -> dict[str, Any] | None:
     """Return one laptop, its customer, and its linked tickets."""
+    # Normalisoidaan laitetunnus isoiksi kirjaimiksi (esim. lt-1042 -> LT-1042),
+    # jotta teknikko löytää laitteen myös pienillä kirjaimilla haettuna.
     normalized_device_id = device_id.strip().upper()
 
     with get_connection() as connection:

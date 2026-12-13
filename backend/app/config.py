@@ -7,13 +7,19 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+# Lasketaan konfiguraatiopolut suhteessa tähän tiedostoon, jotta backend/.env löytyy
+# riippumatta siitä mistä työhakemistosta uvicorn tai pytest käynnistetään.
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ENV_FILE = BACKEND_DIR / ".env"
 
 
+# Keskitetty BaseSettings-luokka validoi kaikki ympäristömuuttujat käynnistyksen yhteydessä.
+# Arvot haetaan ensisijaisesti käyttöjärjestelmän ympäristömuuttujista (esim. systemd EnvironmentFile)
+# ja paikalliskehityksessä lisäksi backend/.env-tiedostosta.
 class Settings(BaseSettings):
     """Configuration loaded from environment variables and backend/.env."""
 
+    # Paikallinen kehitysoletus vastaa docker-compose.yml:ää; tuotannossa ohitetaan .env-tiedostolla.
     database_url: str = Field(
         default=(
             "postgresql://companybrain:changeme@"
@@ -27,11 +33,13 @@ class Settings(BaseSettings):
         validation_alias="SAMPLE_DATA_DIR",
     )
 
+    # Raakatekstinä annettu pilkuilla erotettu lista puretaan cors_origins-propertylla Python-listaksi.
     cors_origins_raw: str = Field(
         default="http://localhost:5173",
         validation_alias="CORS_ORIGINS",
     )
 
+    # Kielimallin palveluntarjoaja ja yhteysparametrit voidaan vaihtaa konfiguraatiolla (ollama / gemini / openai / extractive).
     llm_provider: str = Field(
         default="ollama",
         validation_alias="LLM_PROVIDER",
@@ -67,6 +75,7 @@ class Settings(BaseSettings):
         validation_alias="LLM_TIMEOUT_SECONDS",
     )
 
+    # extra="ignore" sallii .env-tiedostossa olevien lisämuuttujien olemassaolon aiheuttamatta käynnistysvirhettä.
     model_config = SettingsConfigDict(
         env_file=ENV_FILE,
         env_file_encoding="utf-8",
@@ -76,6 +85,7 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> list[str]:
         """Return CORS origins as a clean list."""
+        # Siivotaan välilyönnit ja tyhjät alkiot (esim. päättävä pilkku) CORS-listasta.
         return [
             origin.strip()
             for origin in self.cors_origins_raw.split(",")
@@ -83,6 +93,7 @@ class Settings(BaseSettings):
         ]
 
 
+# @lru_cache välimuistittaa asetukset yhteen olioon, jottei .env-tiedostoa lueta levyltä joka HTTP-kutsulla.
 @lru_cache
 def get_settings() -> Settings:
     """Return one cached settings instance."""

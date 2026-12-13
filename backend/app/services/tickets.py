@@ -6,6 +6,9 @@ from psycopg.rows import dict_row
 
 from app.services.database import get_connection
 
+# Huomaa LEFT JOIN laptops: osa tiketeistä (kuten HD-210 ja HD-221) koskee käyttäjätilejä
+# tai MFA:ta eikä niillä ole laitetunnusta (device_id IS NULL). Tavallinen INNER JOIN
+# pudottaisi nämä tiketit kokonaan pois tuloksista, joten LEFT JOIN on välttämätön.
 TICKET_DETAILS_SQL = """
     SELECT
         support_tickets.ticket_id,
@@ -28,6 +31,8 @@ TICKET_DETAILS_SQL = """
     WHERE support_tickets.ticket_id = %s
 """
 
+# Vuoronvaihtomuistiot haetaan erikseen aikajärjestyksessä (uusin ensin), jotta
+# päivystäjän viimeisimmät huomiot (esim. HD-230 17:55) näkyvät ylimpänä.
 TICKET_HANDOVERS_SQL = """
     SELECT
         source_filename,
@@ -41,6 +46,7 @@ TICKET_HANDOVERS_SQL = """
 
 def get_ticket_details(ticket_id: str) -> dict[str, Any] | None:
     """Return ticket details, optional device info, and linked shift handovers."""
+    # Tunnisteen normalisointi takaa että sekä "hd-230" että "HD-230" osuvat ensiöavaimeen.
     normalized_ticket_id = ticket_id.strip().upper()
 
     with get_connection() as connection:
@@ -54,6 +60,8 @@ def get_ticket_details(ticket_id: str) -> dict[str, Any] | None:
             cursor.execute(TICKET_HANDOVERS_SQL, (normalized_ticket_id,))
             handovers = cursor.fetchall()
 
+    # Yhdistetään valmistaja ja malli luettavaksi laitenimeksi (esim. "Dell Latitude 5450");
+    # laitteettomilla tiketeillä molemmat ovat None, jolloin device_model jää siististi Noneksi.
     ticket = dict(row)
     manufacturer = ticket.pop("device_manufacturer", None)
     model_name = ticket.pop("device_model_name", None)

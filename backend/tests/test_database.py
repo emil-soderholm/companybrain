@@ -7,6 +7,8 @@ import psycopg
 from app.services.database import check_database_connection
 
 
+# Mockataan get_connection(), jotta tietokantayhteyden terveystarkistusta voidaan testata
+# luotettavasti CI/kehityskoneella myös ilman pyörivää PostgreSQL-palvelinta.
 @patch("app.services.database.get_connection")
 def test_database_check_returns_true_for_select_one(
     mock_get_connection,
@@ -26,6 +28,7 @@ def test_database_check_returns_true_for_select_one(
     cursor.fetchone.assert_called_once_with()
 
 
+# Varmistaa että poikkeava tai tyhjä kyselytulos tulkitaan epäonnistumiseksi (False).
 @patch("app.services.database.get_connection")
 def test_database_check_returns_false_for_unexpected_result(
     mock_get_connection,
@@ -45,6 +48,8 @@ def test_database_check_returns_false_for_unexpected_result(
     cursor.fetchone.assert_called_once_with()
 
 
+# Varmistaa että psycopg.OperationalError ei kaada API-käsittelijää eikä paljasta salasanaa/IP:tä,
+# vaan palauttaa turvallisesti False.
 @patch("app.services.database.get_connection")
 def test_database_check_returns_false_for_psycopg_error(
     mock_get_connection,

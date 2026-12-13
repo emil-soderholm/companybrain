@@ -76,6 +76,8 @@ CUSTOMER_DETAILS_RESULT = {
 }
 
 
+# Varmistaa asiakaskortin (/api/customers/{id}) toiminnan demoskenaarioissa 1, 2 ja 4:
+# samassa näkymässä näkyvät voimassa oleva vs. päättynyt sopimus, laite LT-1042 sekä laitteeton tiketti.
 @patch("app.routers.customers.get_customer_details")
 def test_customer_details_returns_agreements_laptops_and_tickets(
     mock_get_customer_details,

@@ -9,12 +9,15 @@ from app.schemas.customers import CustomerDetails, CustomerSearchResponse
 from app.services.customers import get_customer_details, search_customers
 
 
+# Router-kerroksen moduulikohtainen reititin: kiinnitetään main.py:ssä /api-polun alle (/api/customers).
 router = APIRouter(
     prefix="/customers",
     tags=["customers"],
 )
 
 
+# Hakureitti palauttaa asiakkaat organisaation nimen tai ID:n perusteella;
+# varsinaiset laitteet, sopimukset ja tiketit ladataan vasta yksittäisen asiakkaan kortilla.
 @router.get(
     "",
     response_model=CustomerSearchResponse,

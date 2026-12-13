@@ -6,12 +6,15 @@ from fastapi import APIRouter, HTTPException, status
 from app.schemas.loan_inventory import LoanInventoryResponse
 from app.services.loan_inventory import SNAPSHOT_WARNING, list_loan_inventory
 
+# Lainakonevaraston HTTP-reititin (/api/loan-inventory).
 router = APIRouter(
     prefix="/loan-inventory",
     tags=["loan-inventory"],
 )
 
 
+# Palauttaa viimeisimmän varastotilannekuvan sekä aina mukana kulkevan snapshot_warning-huomautuksen,
+# jotta teknikko muistaa varmistaa todellisen saatavuuden päivystäjältä ennen noutolupausta.
 @router.get(
     "",
     response_model=LoanInventoryResponse,
@@ -30,6 +33,7 @@ def get_loan_inventory() -> LoanInventoryResponse:
             detail="Loan inventory data is temporarily unavailable.",
         ) from error
 
+    # Lasketaan tuorein tarkistusleima koko listasta näytettäväksi käyttöliittymän ylätunnisteessa.
     latest_checked_at = max((item["last_checked_at"] for item in items), default=None)
     return LoanInventoryResponse(
         items=items,

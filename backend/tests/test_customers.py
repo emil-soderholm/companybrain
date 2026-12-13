@@ -9,9 +9,12 @@ from app.main import app
 from app.services.customers import search_customers
 
 
+# Asiakashaun (/api/customers?q=...) HTTP-kerroksen ja SQL-parametrisoinnin yksikkötestit.
+# Mockauksen ansiosta testit ajetaan millisekunneissa ilman tietokantayhteyttä.
 client = TestClient(app)
 
 
+# Varmistaa että kelvollinen haku palauttaa oikean JSON-rakenteen ja tulosmäärän (count).
 @patch("app.routers.customers.search_customers")
 def test_customer_search_returns_matching_customers(
     mock_search_customers,
@@ -58,6 +61,7 @@ def test_customer_search_returns_empty_result(
     mock_search_customers.assert_called_once_with("Unknown")
 
 
+# Varmistaa syötevalidoinnin: puuttuva tai pelkistä välilyönneistä koostuva hakusana hylätään (422).
 def test_customer_search_requires_query() -> None:
     """Missing search query should return validation error."""
     response = client.get("/api/customers")
@@ -72,6 +76,7 @@ def test_customer_search_rejects_blank_query() -> None:
     assert response.status_code == 422
 
 
+# Tietoturvatesti: SQL- tai yhteysvirheen sisäinen viesti ("Connection failed") ei saa koskaan vuotaa HTTP-vastaukseen.
 @patch("app.routers.customers.search_customers")
 def test_customer_search_returns_503_for_database_error(
     mock_search_customers,
@@ -89,6 +94,7 @@ def test_customer_search_returns_503_for_database_error(
     }
     assert "Connection failed" not in response.text
 
+# SQL-injektiosuojan varmistus: search_customers() käyttää parametrisoituja %s-paikkamerkkejä eikä merkkijonoyhdistelyä.
 @patch("app.services.customers.get_connection")
 def test_customer_service_uses_parameterised_search(
     mock_get_connection,

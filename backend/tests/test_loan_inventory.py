@@ -8,9 +8,12 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 
+# Lainavaraston (/api/loan-inventory) testit: varmistavat demoskenaarion 5 mukaisesti,
+# että snapshot_warning-varoitus ja tarkistusaikaleima palautuvat aina laitelistauksen mukana.
 client = TestClient(app)
 
 
+# Varmistaa että varoitusteksti snapshot-luonteesta ja tuorein last_checked_at tulevat vastauksessa.
 @patch("app.routers.loan_inventory.list_loan_inventory")
 def test_loan_inventory_returns_items_and_snapshot_warning(
     mock_list_loan_inventory,
@@ -36,6 +39,7 @@ def test_loan_inventory_returns_items_and_snapshot_warning(
     assert "snapshot" in payload["snapshot_warning"].lower()
 
 
+# Tyhjä taulu ei saa kaatua max()-kutsussa -> count: 0 ja last_checked_at: None.
 @patch("app.routers.loan_inventory.list_loan_inventory", return_value=[])
 def test_loan_inventory_handles_empty_table(mock_list_loan_inventory) -> None:
     response = client.get("/api/loan-inventory")

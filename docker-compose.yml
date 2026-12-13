@@ -1,17 +1,34 @@
+# Paikallinen kehitysympäristö (Docker Compose) Company Brain -projektin tietokannalle.
+# Tämän avulla jokainen tiimin jäsen voi ajaa täysin samanlaista PostgreSQL 16 -kantaa
+# omalla koneellaan ilman Proxmox-palvelinyhteyttä (katso PLAN.md ja CB-03).
 services:
   db:
+    # Kevyt Alpine-pohjainen PostgreSQL 16 -image käynnistyy nopeasti ja vastaa
+    # tuotantokontissa (LXC 3) ajettavaa PostgreSQL 17 -skeemaa.
     image: postgres:16-alpine
+    # Kiinteä kontin nimi helpottaa lokien tarkastelua ja komentojen ajoa (docker exec).
     container_name: companybrain-postgres
+    # Käynnistetään kontti automaattisesti uudelleen esimerkiksi Docker Desktopin käynnistyessä,
+    # ellei käyttäjä ole itse pysäyttänyt sitä erikseen.
     restart: unless-stopped
+    # Paikalliset kehitystunnukset vastaavat backend/app/config.py:n oletus-DATABASE_URL-arvoa,
+    # jotta sovellus toimii paikallisesti heti ilman erillistä .env-säätöä.
     environment:
       POSTGRES_DB: companybrain
       POSTGRES_USER: companybrain
       POSTGRES_PASSWORD: changeme
+    # Julkaistaan PostgreSQL:n vakioportti 5432 isäntäkoneelle paikallista FastAPI-kehitystä
+    # ja seed_data.py-skriptin ajoa varten.
     ports:
       - "5432:5432"
     volumes:
+      # Pysyvä Docker-volume säilyttää tietokannan datan konttien uudelleenkäynnistyksen yli.
       - postgres_data:/var/lib/postgresql/data
+      # Ajetaan tietokantaskeema (schema.sql) automaattisesti vain ensimmäisellä alustuskerralla
+      # (:ro = read-only, jotta kontti ei voi muokata versionhallittua SQL-tiedostoa).
       - ./backend/sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    # Terveystarkistus varmistaa, että muut skriptit voivat odottaa kannan olevan aidosti
+    # valmis vastaanottamaan SQL-yhteyksiä (pelkkä portin aukeaminen ei vielä riitä).
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U companybrain -d companybrain"]
       interval: 5s

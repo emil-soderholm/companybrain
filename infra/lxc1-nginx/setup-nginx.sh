@@ -12,21 +12,31 @@
 #
 # Usage (as root on LXC 1):
 #   LXC1_IP=10.0.3.119 LXC2_IP=10.0.3.120 ./infra/lxc1-nginx/setup-nginx.sh
+#
+# --- Suomenkielinen yleiskuvaus ---
+# Tämä skripti asentaa ja konfiguroi LXC 1 -kontin (harri-lamp-19) toimimaan järjestelmän
+# julkisena sisäänkäyntinä: Nginx tarjoilee staattisen React SPA -sovelluksen ja välittää
+# /api/-pyynnöt sisäverkossa LXC 2:n FastAPI-palvelimelle.
 
+# Keskeytetään suoritus heti virhetilanteessa tai tyhjistä muuttujista.
 set -euo pipefail
 
+# Konfiguroitavat IP-osoitteet ja sertifikaattipolut oletuksina Group 7 -ympäristölle.
 LXC1_IP="${LXC1_IP:-10.0.3.119}"
 LXC2_IP="${LXC2_IP:-10.0.3.120}"
 WEB_ROOT="${WEB_ROOT:-/var/www/companybrain}"
 CERT_FILE="${CERT_FILE:-/etc/ssl/certs/companybrain.crt}"
 KEY_FILE="${KEY_FILE:-/etc/ssl/private/companybrain.key}"
 
+# Nginxin, TLS-avainten ja /etc/nginx-tiedostojen hallinta vaatii root-oikeudet.
 if [[ "${EUID}" -ne 0 ]]; then
     echo "Error: run this script as root on LXC 1." >&2
     exit 1
 fi
 
 echo "[1/6] Disabling unused pre-installed LAMP services (apache2, mariadb)..."
+# Apache on pysäytettävä ja poistettava käytöstä ennen Nginxin käynnistystä, koska molemmat
+# kuuntelevat portteja 80/443 ja kontissa on rajallinen 512 MiB muisti.
 for svc in apache2 mariadb mysql; do
     if systemctl list-unit-files "${svc}.service" >/dev/null 2>&1; then
         systemctl disable --now "${svc}" >/dev/null 2>&1 || true
@@ -39,6 +49,9 @@ apt-get update -qq
 apt-get install -y -qq nginx openssl curl
 
 echo "[3/6] Ensuring TLS certificate (${CERT_FILE}) and private key (${KEY_FILE}) exist..."
+# Luodaan itseallekirjoitettu TLS-sertifikaatti vain jos sitä ei vielä ole, jotta
+# uudelleenajot eivät vaihda käytössä olevaa sertifikaattia. SAN-kenttä sisältää sekä
+# sisäisen IP:n että vamk.net-nimen modernien selainten ja clienttien vaatimusten mukaisesti.
 mkdir -p "$(dirname "${CERT_FILE}")" "$(dirname "${KEY_FILE}")"
 if [[ ! -f "${CERT_FILE}" || ! -f "${KEY_FILE}" ]]; then
     openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
@@ -47,10 +60,13 @@ if [[ ! -f "${CERT_FILE}" || ! -f "${KEY_FILE}" ]]; then
         -subj "/CN=harri-lamp-19/O=Ember Island IT Services" \
         -addext "subjectAltName=IP:${LXC1_IP},DNS:harri-lamp-19,DNS:vamk.net"
 fi
+# Yksityinen avain (chmod 600) pidetään vain rootin luettavana; Nginx lukee sen master-prosessissa.
 chmod 600 "${KEY_FILE}"
 chmod 644 "${CERT_FILE}"
 
 echo "[4/6] Ensuring static web root (${WEB_ROOT}) exists..."
+# Alustetaan hakemisto valmiiksi ja kirjoitetaan paikkamerkkisivu vain jos index.html puuttuu,
+# jottei skripti ylikirjoita jo deployattua React-sovellusta. Omistajuus www-data-käyttäjälle.
 mkdir -p "${WEB_ROOT}"
 if [[ ! -f "${WEB_ROOT}/index.html" ]]; then
     cat > "${WEB_ROOT}/index.html" <<'HTML'
@@ -70,6 +86,9 @@ fi
 chown -R www-data:www-data "${WEB_ROOT}"
 
 echo "[5/6] Writing Nginx site configuration (/etc/nginx/sites-available/companybrain)..."
+# Kirjoitetaan Nginxin sivustoasetus: portit 80 ja 443 molemmat aktiivisina (Proxmox NAT
+# ohjaa julkisen portin 33019 kontin porttiin 80), 120s aikakatkaisu RAG-LLM-kutsuille
+# sekä SPA-reitityksen fallback index.html-tiedostoon.
 cat > /etc/nginx/sites-available/companybrain <<EOF
 # Managed by Company Brain setup-nginx.sh (CB-15)
 server {
@@ -112,10 +131,13 @@ server {
 }
 EOF
 
+# Kytketään Company Brain -konfiguraatio käyttöön ja poistetaan Nginxin oletussivu.
 ln -sfn /etc/nginx/sites-available/companybrain /etc/nginx/sites-enabled/companybrain
 rm -f /etc/nginx/sites-enabled/default
 
 echo "[6/6] Validating Nginx config, restarting service, and checking /api/health..."
+# Testataan konfiguraation syntaksi (nginx -t) ennen palvelun uudelleenkäynnistystä,
+# jotta viallinen asetus ei kaada toimivaa proxy-palvelinta, ja varmistetaan yhteys LXC 2:een.
 nginx -t
 systemctl enable nginx
 systemctl restart nginx

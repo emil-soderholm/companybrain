@@ -12,6 +12,8 @@ from app.services.agreements import HELSINKI_TZ, compute_agreement_status
 from app.services.database import get_connection
 from app.services.llm_client import generate_rag_answer
 
+# Yleissanat (stop words) suodatetaan pois ennen PostgreSQL-täystekstihakua,
+# jottei OR-yhdistetty kysely täyty merkityksettömistä apuverbeistä ja pronomineista.
 _STOP_WORDS = {
     "a", "an", "and", "are", "as", "at", "be", "brain", "by", "can", "company",
     "could", "current", "currently", "customer", "customers", "do", "does", "for",
@@ -22,6 +24,8 @@ _STOP_WORDS = {
     "with", "would",
 }
 
+# Synonyymivihjeet: teknikon arkikielinen kysymys (esim. "Friday evening") laajennetaan
+# hakemaan myös ohjeiden terminologiaa ("after-hours", "duty", "loan", "pickup").
 _AFTER_HOURS_HINTS = {
     "after", "after-hours", "duty", "evening", "friday", "night", "outside",
     "saturday", "sunday", "urgent", "weekend",
@@ -32,8 +36,12 @@ _LOAN_HINTS = {
     "stock", "unit",
 }
 
+# Sanat, jotka viittaavat salaisiin tietoihin (kuten Wi-Fi-salasana tai PIN);
+# näitä ei koskaan ole ohjeissa, joten RAG estää harhaosumat yleissanoilla (esim. "office").
 _UNANSWERABLE_SECRET_TERMS = {"password", "passcode", "pin", "ssid"}
 
+# Sopimusosioiden tärkeysjärjestys varmistaa, että lainakoneoikeus ja päivystys ohittavat
+# geneerisen "Agreement details" -osion kun konteksti-ikkunaa rajataan.
 _AGREEMENT_SECTION_PRIORITY = {
     "Loan laptop coverage": 0,
     "After-hours handling": 1,
@@ -54,6 +62,8 @@ def _dedupe_preserve_order(items: list[str]) -> list[str]:
 
 def extract_entities(question: str) -> dict[str, list[str]]:
     """Extract normalized Company Brain identifiers from a natural-language question."""
+    # Kurssin RAG-ohjeen mukaisesti tarkat tunnisteet (LT-*, CUST-*, HD-*, AGR-*) poimitaan
+    # regexillä ja normalisoidaan isoiksi kirjaimiksi tarkkaa SQL-hakua varten ennen FTS-hakua.
     upper = question.upper()
     return {
         "device_ids": _dedupe_preserve_order(re.findall(r"\bLT-\d+\b", upper)),
@@ -65,6 +75,8 @@ def extract_entities(question: str) -> dict[str, list[str]]:
 
 def build_fts_or_query(question: str) -> str:
     """Convert a conversational question into an OR-joined PostgreSQL websearch query."""
+    # Poistetaan ensin tarkat laite-/tikettitunnisteet koska ne haetaan erikseen SQL:llä eivätkä esiinny ohjeissa.
+    # Pelkkä AND-haku palauttaisi 0 tulosta pitkissä kysymyksissä, joten avainsanat yhdistetään OR:lla.
     cleaned = re.sub(r"\b(?:LT|CUST|HD)-\d+\b", " ", question, flags=re.IGNORECASE)
     cleaned = re.sub(r"\bAGR-[A-Z0-9-]+\b", " ", cleaned, flags=re.IGNORECASE)
     tokens = re.findall(r"[A-Za-z0-9-]+", cleaned.lower())
@@ -86,6 +98,8 @@ def build_fts_or_query(question: str) -> str:
 
 def is_draft_question(question: str) -> bool:
     """Return True only when the technician explicitly asks about a draft or proposed policy."""
+    # Luonnosohjeet (esim. v3.0 Office C) pidetään piilossa normaalissa RAG-haussa, ellei teknikko
+    # nimenomaisesti kysy luonnoksesta, ehdotuksesta tai Office C:stä.
     lowered = question.lower()
     return any(
         marker in lowered
@@ -100,6 +114,8 @@ def _make_excerpt(text: str, max_len: int = 180) -> str:
     return compact[: max_len - 3].rstrip() + "..."
 
 
+# Lisää uuden todistelohkon deduplikoidusti: samaa lähdettä ja osiota ei lisätä kahdesti,
+# vaikka siihen päädyttäisiin sekä suoran tunnisteen että FTS-haun kautta.
 def _add_block(
     blocks: list[dict[str, Any]],
     seen_keys: set[tuple[str, str, str | None]],
@@ -152,9 +168,13 @@ def retrieve_evidence(question: str, as_of: datetime | None = None) -> list[dict
     resolved_ticket_ids: list[str] = list(entities["ticket_ids"])
     has_open_loan_ticket = False
 
+    # Tärkeä järjestys (steps 1..8): kriittisimmät tarkat faktat (laite, avoin tiketti/handover,
+    # voimassa oleva sopimus, lainavarastosnapshot) kerätään ensin, jotta kymmenen lohkon (blocks[:10])
+    # kontekstikatto ei koskaan leikkaa pois esim. lainavarastovaroitusta ohjechunkkien tieltä.
     with get_connection() as connection:
         with connection.cursor(row_factory=dict_row) as cursor:
-            # 1. Exact device lookups (+ owning customer & recent tickets)
+            # Haetaan enintään 2 laitteen tikettiä priorisoiden avoimet (open) tiketit ensimmäisiksi,
+            # jotta ajankohtainen perjantai-illan vika (HD-230) nousee vanhojen ratkaistujen ohi.
             for device_id in entities["device_ids"]:
                 cursor.execute(
                     """
@@ -266,6 +286,8 @@ def retrieve_evidence(question: str, as_of: datetime | None = None) -> list[dict
                     if cust["organisation_name"].lower() in lowered_question:
                         resolved_customer_ids.append(cust["customer_id"])
 
+            # Poimitaan mukaan vain aktiivinen sopimus tarkastuspäivänä (ref_date) ja suodatetaan
+            # yksittäinen "Agreement details" -tiivistelmä pois jos tarkemmat osiot löytyivät.
             # 4. Active customer agreements on ref_date
             for customer_id in resolved_customer_ids:
                 cursor.execute(
@@ -389,6 +411,8 @@ def retrieve_evidence(question: str, as_of: datetime | None = None) -> list[dict
                         ),
                     )
 
+            # Julkaistut ohjepalat haetaan PostgreSQL FTS:llä (LIMIT 4), ja historiallisessa
+            # as_of-kyselyssä sallitaan myös kyseisenä päivänä voimassa ollut arkistoitu versio.
             # 7. Published guide chunks via PostgreSQL FTS (+ historical archived if as_of provided)
             if fts_query:
                 if as_of is not None:
@@ -432,6 +456,8 @@ def retrieve_evidence(question: str, as_of: datetime | None = None) -> list[dict
                     guide_params = (fts_query, fts_query)
 
                 cursor.execute(guide_sql, guide_params)
+                # Pelkkä satunnainen yleisohje-osuma hylätään (rank < 0.05) jos kysymyksessä ei ole
+                # laite- tai asiakastunnistetta, mikä ehkäisee epäolennaisten ohjeiden vuotamisen.
                 for chunk in cursor.fetchall():
                     if not entities["device_ids"] and not resolved_customer_ids and chunk["rank"] < 0.05:
                         continue
@@ -466,6 +492,8 @@ def retrieve_evidence(question: str, as_of: datetime | None = None) -> list[dict
                         (fts_query, fts_query),
                     )
                     for chunk in cursor.fetchall():
+                        # Merkitään sisältö selkeällä UNPUBLISHED DRAFT -leimalla, jotta sekä LLM
+                        # että extractive-vastaaja kertovat sen olevan vasta ehdotus eikä voimassa.
                         _add_block(
                             blocks,
                             seen_keys,
@@ -480,6 +508,8 @@ def retrieve_evidence(question: str, as_of: datetime | None = None) -> list[dict
                         )
 
     # Guard against unanswerable secret/credential questions matching generic words (e.g. "office")
+    # Jos kysymys koskee salasanaa tai PIN-koodia eikä mikään löytynyt lähde mainitse sanaa,
+    # tyhjennetään todistelista kokonaan jotta vastaus kieltäytyy rehellisesti hallusinoimisen sijaan.
     requested_secret_terms = question_tokens & _UNANSWERABLE_SECRET_TERMS
     if requested_secret_terms and not any(
         any(term in block["content"].lower() for term in requested_secret_terms)
@@ -487,6 +517,8 @@ def retrieve_evidence(question: str, as_of: datetime | None = None) -> list[dict
     ):
         return []
 
+    # Rajoitetaan konteksti enintään 10 lohkoon ja numeroidaan vasta lopussa [1]..[n],
+    # jotta numerot vastaavat suoraan vastauksen leipätekstin viitteitä.
     capped = blocks[:10]
     for idx, block in enumerate(capped, start=1):
         block["index"] = idx
@@ -495,6 +527,8 @@ def retrieve_evidence(question: str, as_of: datetime | None = None) -> list[dict
 
 def answer_question(question: str, as_of: datetime | None = None) -> dict[str, Any]:
     """Retrieve relevant evidence and generate a cited RAG response."""
+    # Jos todisteita ei löydy, kielimallia ei kutsuta lainkaan (säästää kustannuksia/viivettä
+    # ja estää tehokkaasti kielimallin keksimät hallusinaatiot).
     evidence = retrieve_evidence(question, as_of=as_of)
     if not evidence:
         return {

@@ -5,6 +5,9 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
+# Kysymyspyyntö POST /api/ask -reitille. min_length=1 estää tyhjän pyynnön jo Pydantic-tasolla,
+# ja max_length=1000 suojaa kielimallirajapintaa liian pitkiltä kehotteelta (prompt).
+# Valinnainen as_of mahdollistaa testauksen historiallisilla päivämäärillä (esim. 2026-11-20).
 class AskRequest(BaseModel):
     """Natural-language technician question submitted to POST /api/ask."""
 
@@ -22,6 +25,8 @@ class AskRequest(BaseModel):
     )
 
 
+# Yksi lähteisiin kytketty viite [1]..[n]: link-kentän avulla UI osaa avata suoraan
+# viitatun sopimuksen, ohjeversion, laitteen tai tiketin lähteen varmistamista varten.
 class AskCitation(BaseModel):
     """Source record or passage cited in a generated RAG answer."""
 
@@ -36,6 +41,8 @@ class AskCitation(BaseModel):
     excerpt: str
 
 
+# Lopullinen RAG-vastausmalli: sisältää vastauksen, klikattavat lähteet sekä metatiedot
+# käytetystä mallista ja providerista (extractive / ollama / gemini / openai).
 class AskResponse(BaseModel):
     """Grounded RAG answer with source citations and provider metadata."""
 

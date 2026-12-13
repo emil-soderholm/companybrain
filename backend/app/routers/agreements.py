@@ -9,18 +9,23 @@ from fastapi import APIRouter, HTTPException, Query, Response, status
 from app.schemas.agreements import AgreementDetails
 from app.services.agreements import get_agreement_details, get_agreement_pdf
 
+# Tukisopimusten HTTP-reititin (/api/agreements).
 router = APIRouter(
     prefix="/agreements",
     tags=["agreements"],
 )
 
 
+# Siivoaa tietokannasta luetun tiedostonimen lainausmerkeistä, rivinvaihdoista ja hakemistopoluista,
+# jottei HTTP Content-Disposition -otsikkoruiskutus (header injection) ole mahdollista.
 def _safe_pdf_filename(raw_name: str, fallback_id: str) -> str:
     """Sanitize filename for Content-Disposition header."""
     candidate = Path(raw_name).name.replace('"', "").replace("\r", "").replace("\n", "").strip()
     return candidate or f"{fallback_id}.pdf"
 
 
+# Palauttaa sopimuksen metatiedot ja lasketun tilan (Current/Expired/Upcoming).
+# as_of-kyselyparametri mahdollistaa voimassaolon testauksen haluttuna päivänä (esim. 2026-11-20).
 @router.get(
     "/{agreement_id}",
     response_model=AgreementDetails,
@@ -55,6 +60,9 @@ def get_agreement(
     return AgreementDetails.model_validate(agreement)
 
 
+# Striimaa alkuperäisen sopimus-PDF:n suoraan PostgreSQL:n BYTEA-sarakkeesta.
+# Content-Disposition: inline avaa PDF:n selaimessa tai Electron-ikkunassa suoraan uuteen välilehteen
+# sen sijaan, että tiedosto pakotettaisiin pelkästään latautumaan Levylle (attachment).
 @router.get(
     "/{agreement_id}/pdf",
     summary="Download or view agreement PDF",
@@ -81,6 +89,7 @@ def download_agreement_pdf(agreement_id: str) -> Response:
         )
 
     safe_name = _safe_pdf_filename(pdf_record["pdf_filename"], pdf_record["agreement_id"])
+    # Lyhyt yksityinen välimuisti (300 s) keventää tietokantaliikennettä kun samaa PDF:ää avataan uudelleen.
     return Response(
         content=pdf_record["pdf_bytes"],
         media_type="application/pdf",

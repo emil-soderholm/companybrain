@@ -10,6 +10,8 @@ from app.main import app
 from app.services.laptops import get_laptop_details
 
 
+# Laitetietokortin (/api/laptops/{device_id}) yksikkötestit: varmistavat demoskenaario 1:n
+# (LT-1042 näyttää omistajan CUST-002 ja linkitetyn tiketin HD-230) sekä virhetilat 404 ja 503.
 client = TestClient(app)
 
 
@@ -71,6 +73,7 @@ def test_laptop_details_returns_404_for_unknown_device(
     mock_get_laptop_details.assert_called_once_with("LT-9999")
 
 
+# Varmistaa että myös uusi tai viaton laite ilman tikettejä palauttaa siistin tyhjän listan ([]).
 @patch("app.routers.laptops.get_laptop_details")
 def test_laptop_details_supports_empty_ticket_list(
     mock_get_laptop_details,
@@ -103,6 +106,8 @@ def test_laptop_details_returns_503_for_database_error(
     assert "Connection failed" not in response.text
 
 
+# Testaa palvelukerrosta pienen kirjainkoon syötteellä ("lt-1042") varmistaen normalisoinnin ("LT-1042")
+# sekä molempien parametrisoitujen SQL-kyselyiden suorittamisen.
 @patch("app.services.laptops.get_connection")
 def test_laptop_details_service_uses_parameterised_queries(
     mock_get_connection,
@@ -135,6 +140,7 @@ def test_laptop_details_service_uses_parameterised_queries(
     assert ticket_call.args[1] == ("LT-1042",)
 
 
+# Puuttuvalla laitteella toista tikettikyselyä ei suoriteta turhaan (call_count == 1).
 @patch("app.services.laptops.get_connection")
 def test_laptop_details_service_returns_none_for_unknown_device(
     mock_get_connection,

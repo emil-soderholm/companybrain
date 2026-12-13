@@ -41,6 +41,7 @@ SAMPLE_EVIDENCE = [
 ]
 
 
+# Testaa entiteettien poiminnan normalisointia (pienet kirjaimet isoiksi) ja duplikaattien poistoa.
 def test_extract_entities_normalizes_and_deduplicates() -> None:
     question = (
         "Compare lt-1042 and LT-1042 for cust-002, ticket hd-230, "
@@ -55,6 +56,8 @@ def test_extract_entities_normalizes_and_deduplicates() -> None:
     }
 
 
+# Varmistaa että keskustelukysymyksen avainsanat laajenevat synonyymeilla ("after-hours", "duty", "loan", "pickup")
+# ja että tarkat tunnisteet ("lt-1042") jätetään pois FTS-kyselystä.
 def test_build_fts_or_query_expands_after_hours_and_loan_synonyms() -> None:
     query = build_fts_or_query(
         "Laptop LT-1042 will not start. Does the customer's agreement include a loan laptop on Friday evening?"
@@ -68,6 +71,7 @@ def test_build_fts_or_query_expands_after_hours_and_loan_synonyms() -> None:
     assert "lt-1042" not in parts
 
 
+# Varmistaa offline extractive -varmistustilan toiminnan: tuottaa viitatun [1][2] vastauksen ilman verkkoa.
 def test_extractive_llm_mode_returns_grounded_citations() -> None:
     settings = Settings(_env_file=None, LLM_PROVIDER="extractive")
     answer, provider, model, used_fallback = generate_rag_answer(
@@ -81,6 +85,7 @@ def test_extractive_llm_mode_returns_grounded_citations() -> None:
     assert "[1]" in answer and "[2]" in answer
 
 
+# Mockaa httpx.Clientin ja varmistaa että Ollama-kutsu lähtee täsmälleen /api/chat-osoitteeseen.
 @patch("app.services.llm_client.httpx.Client")
 def test_ollama_provider_posts_to_api_chat(mock_httpx_client) -> None:
     mock_response = MagicMock()
@@ -105,6 +110,7 @@ def test_ollama_provider_posts_to_api_chat(mock_httpx_client) -> None:
     assert call_args.args[0] == "http://ollama.local:11434/api/chat"
 
 
+# Tietoturvatesti Geminille: API-avain lähetetään x-goog-api-key-otsikossa eikä koskaan URL:ssa.
 @patch("app.services.llm_client.httpx.Client")
 def test_gemini_provider_sends_key_in_header_not_url(mock_httpx_client) -> None:
     mock_response = MagicMock()
@@ -131,6 +137,8 @@ def test_gemini_provider_sends_key_in_header_not_url(mock_httpx_client) -> None:
     assert call_args.kwargs["headers"] == {"x-goog-api-key": "super-secret-key"}
 
 
+# Tietoturvatesti OpenAI-adapterille: verkkovirheestä syntyvä LLMServiceError ei saa vuotaa
+# API-avainta tai matalan tason verkkovirheen merkkijonoa kutsujalle.
 @patch("app.services.llm_client.httpx.Client")
 def test_openai_provider_uses_bearer_auth_and_wraps_errors_safely(mock_httpx_client) -> None:
     mock_client_instance = mock_httpx_client.return_value.__enter__.return_value
@@ -150,6 +158,8 @@ def test_openai_provider_uses_bearer_auth_and_wraps_errors_safely(mock_httpx_cli
         assert "secret-token-leak" not in str(exc)
 
 
+# RAG-kieltäytymistesti (skenaario 8): kun todistelista on tyhjä (Wi-Fi-salasana), vastaus
+# kieltäytyy siististi ilman lähteitä eikä hallusinoi.
 @patch("app.services.rag.retrieve_evidence", return_value=[])
 def test_answer_question_refuses_cleanly_when_no_evidence(mock_retrieve) -> None:
     result = answer_question("What is the Wi-Fi password at Central Office?")
@@ -157,6 +167,8 @@ def test_answer_question_refuses_cleanly_when_no_evidence(mock_retrieve) -> None
     assert "do not contain enough information" in result["answer"]
 
 
+# Varmistaa HTTP-päätepisteen 200 OK -vastauksen, 422-tyhjäkysymystorjunnan sekä sen, että 503-virhe
+# peittää sekä tietokanta- että LLM-virheiden mahdolliset salaisuudet.
 @patch("app.routers.ask.answer_question")
 def test_post_ask_returns_answer_and_citations(mock_answer_question) -> None:
     mock_answer_question.return_value = {

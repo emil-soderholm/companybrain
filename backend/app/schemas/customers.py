@@ -9,6 +9,8 @@ from datetime import date, datetime
 from pydantic import BaseModel
 
 
+# Yhteinen Pydantic-sopimus pitää backendin JSON-rakenteen, OpenAPI-dokumentaation (/api/docs)
+# ja frontendin TypeScript-tyypit (client/src/api/types.ts) tiukasti synkronissa.
 class CustomerSummary(BaseModel):
     """Asiakashaun perustiedot."""
 

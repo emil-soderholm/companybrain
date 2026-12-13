@@ -22,12 +22,17 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+# Skripti lataa kaiken mallidatan (CSV, JSON, PDF, Markdown, teksti) idempotentisti
+# PostgreSQL-tietokantaan yhdessä transaktiossa. Tämän ansiosta skriptin voi ajaa
+# toistuvasti ilman duplikaatteja sekä kehityksessä että LXC 3 -tuotantokannassa.
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA_DIR = REPO_ROOT / "data"
 DEFAULT_SCHEMA_PATH = REPO_ROOT / "backend" / "sql" / "schema.sql"
 DEFAULT_ENV_PATH = REPO_ROOT / "backend" / ".env"
 DEFAULT_DATABASE_URL = "postgresql://companybrain:changeme@localhost:5432/companybrain"
 
+# Täydellinen tarkistuslista vaadituista 19 mallitiedostosta, jotta --check-ajo paljastaa
+# puuttuvat tiedostot ennen tietokantayhteyden avaamista.
 EXPECTED_FILES = [
     "README.md",
     "data/customers.csv",
@@ -50,6 +55,8 @@ EXPECTED_FILES = [
     "optional/shift-handover-2026-11-20.txt",
 ]
 
+# PDF-sopimusten tunnetut väliotsikot, joiden perusteella pypdf:n raakateksti pilkotaan
+# siisteiksi RAG-hakupaloiksi (chunk).
 AGREEMENT_KNOWN_HEADINGS = {
     "Staffed support hours",
     "Loan laptop coverage",
@@ -66,6 +73,7 @@ AGREEMENT_METADATA_PREFIXES = (
 )
 
 
+# Vakioitu tietue yhdelle hakupalalle ennen kantaan tallennusta (käytetään ohjeille, sopimuksille ja muistioille).
 @dataclass(frozen=True)
 class ChunkRecord:
     """Normalized passage stored in document_chunks for Full-Text Search and RAG."""
@@ -86,6 +94,8 @@ class ChunkRecord:
 
 def resolve_data_dir(cli_data_dir: str | None = None) -> Path:
     """Resolve sample data directory from CLI arg, SAMPLE_DATA_DIR, or repo default."""
+    # Prioriteettijärjestys: komentoriviparametri > SAMPLE_DATA_DIR-ympäristömuuttuja > repon data/.
+    # Suhteellinen ympäristömuuttuja (esim. ../data) tulkitaan suhteessa backend/-hakemistoon.
     if cli_data_dir:
         return Path(cli_data_dir).resolve()
     env_dir = os.getenv("SAMPLE_DATA_DIR")
@@ -122,6 +132,9 @@ def parse_optional_date(value: Any) -> date | None:
 
 def split_markdown_sections(body_markdown: str, fallback_title: str) -> list[tuple[str, str]]:
     """Split a Markdown document into (section_title, content) pairs by ## headings."""
+    # Kurssin RAG-ohjeistuksen mukaisesti pitkät Markdown-oppaat pilkotaan ##-alaotsikoiden
+    # kohdalta erillisiksi hakupaloiksi, jotta FTS/RAG palauttaa vain oleellisen osion.
+    # Pääotsikko (# ...) ohitetaan koska dokumentin nimi tallennetaan document_title-sarakkeeseen.
     sections: list[tuple[str, str]] = []
     current_heading: str | None = None
     buffer: list[str] = []
@@ -149,6 +162,9 @@ def split_markdown_sections(body_markdown: str, fallback_title: str) -> list[tup
 
 def split_agreement_sections(extracted_text: str) -> list[tuple[str, str]]:
     """Split extracted agreement PDF text into clean RAG sections."""
+    # Sopimus-PDF:issä ei ole Markdown-otsikoita, joten erottelemme alun metatietorivit
+    # ja tunnistamme väliotsikot tunnettujen otsikoiden sekä typografisten vihjeiden avulla.
+    # Toistuvat sivuotsikot ja alatunnisteet (esim. "AGR-002-2026B / 1") suodatetaan pois hakukohinana.
     metadata_lines: list[str] = []
     sections: list[tuple[str, str]] = []
     current_heading: str | None = None
@@ -205,6 +221,8 @@ def split_agreement_sections(extracted_text: str) -> list[tuple[str, str]]:
 
 def parse_shift_handover(path: Path) -> dict[str, Any]:
     """Parse a shift handover text file into structured columns."""
+    # Vuoronvaihtomuistiot ovat vapaamuotoisempia tekstitiedostoja: ensimmäiseltä riviltä
+    # luetaan aikaleima ja aikavyöhyke (Europe/Helsinki) ja seuraavalta riviltä tiketti-/asiakas-/laite-ID:t.
     raw_text = path.read_text(encoding="utf-8").strip()
     lines = [line.strip() for line in raw_text.splitlines()]
 
@@ -261,6 +279,8 @@ def upsert_document_chunks(
     chunks: list[ChunkRecord],
 ) -> int:
     """Upsert all chunks for a document revision and remove any stale tail chunks."""
+    # Idempotentti päivitys: olemassa olevat palat päivitetään ON CONFLICT -lauseella ja
+    # lopuksi poistetaan ylimääräiset vanhat palat (chunk_index >= len(chunks)), jos ohje on lyhentynyt.
     for chunk in chunks:
         cur.execute(
             """
@@ -312,6 +332,7 @@ def upsert_document_chunks(
 
 def seed_customers(cur: Any, data_dir: Path) -> int:
     """Parse data/customers.csv and upsert into customers table."""
+    # utf-8-sig poistaa mahdollisen Excel/Windows BOM -merkin CSV-tiedoston alusta automaattisesti.
     csv_path = data_dir / "data" / "customers.csv"
     count = 0
     with csv_path.open("r", encoding="utf-8-sig", newline="") as handle:
@@ -377,6 +398,8 @@ def seed_laptops(cur: Any, data_dir: Path) -> int:
 
 def seed_tickets(cur: Any, data_dir: Path) -> int:
     """Parse data/support-tickets.json (preserving null device_id and resolution)."""
+    # Tärkeä yksityiskohta: JSON:issa null-arvoina olevat device_id (esim. HD-210) ja resolution
+    # säilytetään eksplisiittisesti None -> NULL -muodossa eikä muuteta tyhjiksi merkkijonoiksi.
     json_path = data_dir / "data" / "support-tickets.json"
     tickets = json.loads(json_path.read_text(encoding="utf-8"))
     count = 0
@@ -426,6 +449,8 @@ def extract_pdf_text(pdf_path: Path) -> str:
 
 def seed_agreements(cur: Any, data_dir: Path) -> tuple[int, int]:
     """Load agreement-index.csv, raw PDF BYTEA, pypdf text, and agreement chunks."""
+    # Jokaisesta sopimuksesta tallennetaan sekä alkuperäinen binäärinen PDF (suoraa latausta varten)
+    # että pypdf:llä purettu teksti ja osioihin pilkotut chunkit RAG-hakua varten.
     csv_path = data_dir / "data" / "agreement-index.csv"
     agreement_count = 0
     chunk_count = 0
@@ -508,6 +533,8 @@ def seed_guides(cur: Any, data_dir: Path) -> tuple[int, int]:
     import frontmatter
 
     guides_root = data_dir / "guides"
+    # Ohitetaan pistetiedostot (erityisesti macOS:n luomat binääriset ._* -tiedostot), jottei
+    # frontmatter.load() kaadu UnicodeDecodeError-virheeseen tiedonsiirron jälkeen.
     guide_paths = [p for p in sorted(guides_root.rglob("*.md")) if not p.name.startswith(".")]
     guide_count = 0
     chunk_count = 0
@@ -669,6 +696,9 @@ def seed_all(database_url: str, data_dir: Path, apply_schema: bool = False) -> d
     """Run the complete seeding pipeline inside a single PostgreSQL transaction."""
     import psycopg
 
+    # Koko tuonti ajetaan yhdessä transaktiossa (conn.transaction()) ja tiukassa viite-eheysjärjestyksessä
+    # (customers -> laptops -> tickets/agreements -> guides -> optional), jotta osittainen virhe
+    # peruu kaiken eikä tietokanta jää rikkinäiseen välitilaan.
     with psycopg.connect(database_url) as conn:
         with conn.transaction():
             with conn.cursor() as cur:
@@ -718,6 +748,8 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    # --check-tilassa ei lueta .env-tiedostoa eikä tarvita psycopg/dotenv-riippuvuuksia, joten
+    # tiedostopaketin tarkistus onnistuu pelkällä Pythonin vakiokirjastolla myös ilman venviä.
     if not args.check and DEFAULT_ENV_PATH.is_file():
         from dotenv import load_dotenv
 

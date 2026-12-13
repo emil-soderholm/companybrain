@@ -9,6 +9,7 @@ from psycopg.rows import dict_row
 
 from app.services.database import get_connection
 
+# Jaettu sarakevakio pitää eri ohjekyselyiden palautusrakenteen identtisenä.
 _GUIDE_SELECT_COLUMNS = """
     guide_id,
     title,
@@ -20,6 +21,8 @@ _GUIDE_SELECT_COLUMNS = """
     filename_slug
 """
 
+# Palauttaa ohjeen kaikki versiot uusimmasta vanhimpaan, jotta UI osaa tarjota
+# versionvaihtimen (esim. v3.0 draft, v2.0 published, v1.0 archived).
 GUIDE_VERSIONS_SQL = f"""
     SELECT
         {_GUIDE_SELECT_COLUMNS}
@@ -28,6 +31,8 @@ GUIDE_VERSIONS_SQL = f"""
     ORDER BY version DESC
 """
 
+# Haku tiedostonimen perusteella (esim. after-hours-support.md) mahdollistaa
+# Markdown-ohjeiden sisäisten linkkien suoran reitityksen sovelluksessa.
 GUIDE_BY_SLUG_SQL = f"""
     SELECT
         {_GUIDE_SELECT_COLUMNS},
@@ -38,6 +43,7 @@ GUIDE_BY_SLUG_SQL = f"""
     LIMIT 1
 """
 
+# Eksaktin version haku kun teknikko haluaa tarkastella tiettyä versiota (esim. ?version=1.0).
 GUIDE_BY_ID_EXACT_VERSION_SQL = f"""
     SELECT
         {_GUIDE_SELECT_COLUMNS},
@@ -48,6 +54,8 @@ GUIDE_BY_ID_EXACT_VERSION_SQL = f"""
     LIMIT 1
 """
 
+# Historiallinen haku (?as_of=YYYY-MM-DD): etsii kyseisenä päivänä voimassa olleen
+# julkaistun tai arkistoidun version, mutta sulkee luonnokset (draft) aina pois.
 GUIDE_BY_ID_AS_OF_SQL = f"""
     SELECT
         {_GUIDE_SELECT_COLUMNS},
@@ -62,6 +70,8 @@ GUIDE_BY_ID_AS_OF_SQL = f"""
     LIMIT 1
 """
 
+# Oletuspriorisointi kun haetaan pelkällä ID:llä (GUIDE-101):
+# julkaistu versio (0) voittaa aina arkistoidun (1) ja luonnoksen (2).
 GUIDE_BY_ID_DEFAULT_SQL = f"""
     SELECT
         {_GUIDE_SELECT_COLUMNS},
@@ -79,6 +89,8 @@ GUIDE_BY_ID_DEFAULT_SQL = f"""
 """
 
 
+# Kun käyttäjä listaa ohjeet ilman hakusanaa, Markdown-otsikot (#), linkkimerkinnät ([nimi](url))
+# ja muotoilumerkit (*_`) riisutaan pois, jotta hakutuloskortin tiivistelmä on siistiä tekstiä.
 def _make_excerpt(body_markdown: str, max_len: int = 140) -> str | None:
     """Create a plain-text preview excerpt from Markdown body content."""
     lines = [
@@ -106,6 +118,7 @@ def search_guides(
 
     with get_connection() as connection:
         with connection.cursor(row_factory=dict_row) as cursor:
+            # Jos hakusana puuttuu, palautetaan siististi järjestetty lista tilan mukaan.
             if not normalized_query:
                 where_sql = "" if guide_status == "all" else "WHERE status = %s"
                 sql = f"""
@@ -129,6 +142,11 @@ def search_guides(
                     results.append(item)
                 return results
 
+            # PostgreSQL Full-Text Search:
+            # - websearch_to_tsquery tukee luonnollisia hakusanoja ja lausekkeita ilman syntaksivirheitä
+            # - search_vector @@ ... käyttää schema.sql:n GIN-indeksiä
+            # - Title ILIKE / guide_id ILIKE toimii varaverkkona suorille ID-hauille (esim. GUIDE-101)
+            # - ts_headline tuottaa osumakohdan ympärille tiivistelmän (MaxWords=24, MinWords=8)
             like_pattern = f"%{normalized_query}%"
             sql = f"""
                 SELECT
@@ -168,6 +186,8 @@ def search_guides(
             results = []
             for row in rows:
                 item = dict(row)
+                # Poistetaan PostgreSQL ts_headline:n oletuksena lisäämät <b>...</b>-korostustagit,
+                # jotta käyttöliittymä voi näyttää otteen turvallisesti tavallisena tekstinä ilman XSS-riskiä.
                 if item.get("snippet"):
                     item["snippet"] = re.sub(r"</?b>", "", item["snippet"]).strip()
                 results.append(item)
@@ -180,15 +200,19 @@ def get_guide_details(
     as_of: date | None = None,
 ) -> dict[str, Any] | None:
     """Fetch a support guide by guide_id or filename slug plus its version history."""
+    # Path(...).name riisuu mahdollisen alihakemistopolun (esim. "current/after-hours-support.md"
+    # -> "after-hours-support.md") ja estää samalla polun läpikäynnin.
     cleaned_ref = Path(guide_ref.strip()).name if "/" in guide_ref else guide_ref.strip()
     if not cleaned_ref:
         return None
 
+    # Hyväksytään tiedostonimet sekä .md-päätteellä että ilman, jotta URL-linkitys on joustavaa.
     slug_with_ext = cleaned_ref if cleaned_ref.lower().endswith(".md") else f"{cleaned_ref}.md"
 
     with get_connection() as connection:
         with connection.cursor(row_factory=dict_row) as cursor:
             row = None
+            # Kokeillaan ensin filename_slug-osumaa kun spesifiä versiota tai päivää ei ole rajattu.
             if version is None and as_of is None:
                 cursor.execute(GUIDE_BY_SLUG_SQL, (cleaned_ref, slug_with_ext))
                 row = cursor.fetchone()
