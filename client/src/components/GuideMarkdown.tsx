@@ -22,7 +22,7 @@ export default function GuideMarkdown({ body, onViewGuide }: {
 }) {
   const [linkFailed, setLinkFailed] = useState(false);
 
-  // Ulkoinen linkki ohittaa Electronin ikkunan vain rajatulla IPC-toiminnolla.
+  // Electronin pääprosessi tarkistaa osoitteen ennen avaamista oletusselaimessa.
   async function openExternalLink(href: string) {
     setLinkFailed(false);
     try {
@@ -52,6 +52,7 @@ export default function GuideMarkdown({ body, onViewGuide }: {
           h3: ({ children }) => <h4>{children}</h4>,
           h4: ({ children }) => <h5>{children}</h5>,
           h5: ({ children }) => <h6>{children}</h6>,
+          // Näyttää kuvasta vain tekstin, jotta oppaan avaaminen ei lataa etäkuvaa.
           img: ({ alt }) => alt ? <span>{alt}</span> : null,
           table: ({ children }) => (
             <div className="overflow-x-auto" role="region" aria-label="Guide table" tabIndex={0}>

@@ -9,6 +9,7 @@ const { pathToFileURL } = require("node:url");
 const rendererPath = path.join(__dirname, "../dist/index.html");
 const rendererUrl = pathToFileURL(rendererPath).href;
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
+// Pyyntökartta rajaa peruutuksen saman sovellusikkunan pyyntöihin.
 const requestsByRenderer = new Map();
 const requestTimeoutMs = 10_000;
 const askTimeoutMs = 60_000;
@@ -18,8 +19,7 @@ function getApiBaseUrl(value) {
   if (!/^https?:\/\/[^\s/@?#\\]+\/api\/?$/.test(rawUrl)) return null;
 
   const url = URL.parse(rawUrl);
-// Sallii HTTP-yhteyden palvelimeen.
-
+  // HTTP sallitaan paikallisessa kehityksessä ja kurssipalvelimen täsmäosoitteella.
   const isCourseApiUrl = rawUrl === "http://vamk.net:33019/api";
   if (!url || (url.protocol !== "https:"
     && !isCourseApiUrl
@@ -30,6 +30,7 @@ function getApiBaseUrl(value) {
   return new URL("/api/", url.origin);
 }
 
+// Viten sivun voi avata vain paketoimattomassa sovelluksessa omalta koneelta.
 function getDevUrl(value) {
   if (!value) return null;
 
@@ -42,6 +43,7 @@ function getDevUrl(value) {
   return url.href;
 }
 
+// Hyväksyy IPC-kutsut vain rekisteröidystä ikkunasta ja sen omasta pääkehyksestä.
 function getRendererRequests(event) {
   const requests = requestsByRenderer.get(event.sender);
   const frame = event.senderFrame;
@@ -70,13 +72,12 @@ function guideSearchPath(query) {
   return `guides?${params}`;
 }
 
-// Varmistaa, että tunniste pysyy yhtenä polun osana.
+// Estää tunnistetta muuttamasta API-polkua myös URL:n purkamisen jälkeen.
 function detailsPath(resource, recordId) {
   if (typeof recordId !== "string" || recordId.length > 128 || !recordId.isWellFormed()) {
     return null;
   }
   const id = recordId.trim();
-  // Keep the ID in a single path segment through both URL parsing and proxy decoding.
   if (!id || id === "." || id === ".." || /[/\\%\x00-\x1f\x7f]/.test(id)) {
     return null;
   }
@@ -108,6 +109,7 @@ function askRequest(input) {
   };
 }
 
+// Renderer valitsee nimetyn operaation. Pääprosessi muodostaa varsinaisen API-polun.
 function registerApiHandlers(apiBaseUrl) {
   const routes = {
     "company-brain:get-health": () => "health",
@@ -226,6 +228,7 @@ function registerApiHandlers(apiBaseUrl) {
   });
 }
 
+// Vite-tila käyttää selaimen pyyntöjä. Paikallinen build saa rajatun preload-sillan.
 function createWindow(devUrl) {
   const win = new BrowserWindow({
     width: 1280,

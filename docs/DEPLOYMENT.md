@@ -69,7 +69,7 @@
    LXC1_IP=10.0.3.119 LXC2_IP=10.0.3.120 ./infra/lxc1-nginx/setup-nginx.sh
    ```
    This disables pre-installed `apache2`/`mariadb` (freeing port `80` and RAM), installs `nginx` and `openssl`, generates a self-signed TLS certificate at `/etc/ssl/certs/companybrain.crt` (with SANs for `10.0.3.119`, `harri-lamp-19`, and `vamk.net`), configures `/etc/nginx/sites-available/companybrain` to serve ports `80` & `443` and reverse-proxy `/api/` to `http://10.0.3.120:8000/api/`, and verifies `nginx -t`.
-2. Build and deploy the static React Web SPA (`client/dist`) from your workstation whenever frontend updates merge to `main`:
+2. Build and deploy the React frontend whenever frontend changes are merged into `main`. The build uses `/api` to connect to the backend. See the [frontend guide](FRONTEND.md#production-web-build) for build instructions.
    ```bash
    ./infra/lxc1-nginx/deploy-web.sh
    ```

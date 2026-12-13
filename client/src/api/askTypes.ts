@@ -4,6 +4,7 @@ export interface AskRequest {
   as_of?: string | null;
 }
 
+// Viitenumero yhdistää vastaustekstin, lähdekortin ja avattavan tietueen.
 export interface AskCitation {
   index: number;
   source_type: string;

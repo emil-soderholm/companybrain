@@ -103,6 +103,7 @@ export default function Customers({ initialCustomerId, onViewDevice }: Customers
     }
   }, []);
 
+  // Avaa laitteen omistajan suoraan, kun Devices välittää asiakastunnuksen.
   useEffect(() => {
     if (initialCustomerId) void viewDetails(initialCustomerId);
   }, [initialCustomerId, viewDetails]);

@@ -24,6 +24,7 @@ export default function Ask({ result, onResult }: AskProps) {
   const question = query.trim();
   const tooLong = [...question].length > 1000;
   const response = result?.response;
+  // Vain tarkistetut viitteet saavat avauspainikkeen tekstissä ja lähdelistassa.
   const { targets, indices } = useMemo(() => {
     const targets = new Map<number, CitationTarget>();
     response?.citations.forEach((citation) => {

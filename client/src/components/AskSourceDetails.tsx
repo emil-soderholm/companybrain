@@ -16,6 +16,7 @@ type SourceResult =
   | { status: "ticket"; ticket: TicketDetails }
   | { status: "inventory"; inventory: LoanInventoryResponse };
 
+// Valitsee tietuetyypille jaetun API-kutsun, jotta lähteet haetaan samoilla tarkistuksilla.
 async function loadSource(source: CitationTarget, signal: AbortSignal): Promise<SourceResult> {
   switch (source.type) {
     case "customer":

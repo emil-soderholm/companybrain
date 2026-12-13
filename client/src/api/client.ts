@@ -13,6 +13,7 @@ import type {
 } from "./types";
 import type { AskRequest, AskResponse, LoanInventoryResponse, TicketDetails } from "./askTypes";
 
+// Selaimen oletusosoite käyttää Viten tai Nginxin saman alkuperän välitystä.
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL?.trim() || "/api").replace(/\/+$/, "");
 
 const requestTimeoutMs = 10_000;
@@ -40,6 +41,7 @@ function hasStringFields(value: unknown, fields: string[]): boolean {
   return isRecord(value) && fields.every((field) => typeof value[field] === "string");
 }
 
+// Tarkistaa listan jokaisen rivin ja sen, että lukumäärä vastaa listan pituutta.
 function isSearchResponse(value: unknown, isItem: (item: unknown) => boolean): boolean {
   return isRecord(value)
     && Array.isArray(value.items)
@@ -90,7 +92,7 @@ function isCustomerDetails(value: unknown): boolean {
     && Array.isArray(value.tickets) && value.tickets.every(isCustomerTicket);
 }
 
-// Tarkistaa myös listauksen ja versionhistorian valinnaiset päivämäärät.
+// Päivämääräkenttä voi olla vastauksessa merkkijono tai null.
 function isGuideVersion(value: unknown): value is Record<string, unknown> {
   return isRecord(value)
     && hasStringFields(value, ["guide_id", "version", "status", "filename_slug"])
@@ -111,6 +113,7 @@ function isGuideDetails(value: unknown): boolean {
     && Array.isArray(value.versions) && value.versions.every(isGuideVersion);
 }
 
+// Tarkistaa vastauksen rakenteen ja estää kahden eri lähteen saamasta samaa viitenumeroa.
 function isAskResponse(value: unknown): boolean {
   if (!isRecord(value) || !hasStringFields(value, ["answer", "provider", "model"])
     || typeof value.used_fallback !== "boolean" || !Array.isArray(value.citations)) return false;
@@ -162,6 +165,7 @@ function getErrorMessage(status: number, body: unknown): string {
   }
 }
 
+// Tarkistaa HTTP-tilan ja datan ennen kuin näkymä saa tyypitetyn vastauksen.
 function readResponse<T>(
   status: number,
   ok: boolean,
@@ -185,6 +189,7 @@ export async function get<T>(
   return requestJson<T>(path, validate, signal);
 }
 
+// Selaimessa sama ohjain katkaisee pyynnön ja JSONin lukemisen.
 async function requestJson<T>(
   path: string,
   validate?: (body: unknown) => boolean,
@@ -239,6 +244,7 @@ async function requestJson<T>(
   }
 }
 
+// Käyttää Electronin siltaa, kun se on saatavilla. Molemmat reitit validoivat saman vastauksen.
 async function request<T>(
   getPath: () => string,
   invoke: (api: CompanyBrainAPI, requestId: string) => Promise<CompanyBrainResult<T>>,
@@ -258,7 +264,7 @@ async function request<T>(
     try {
       api.cancelRequest(requestId);
     } catch {
-      // The invoke reply or the main-process deadline still settles the request.
+      // IPC-vastaus tai pääprosessin aikakatkaisu päättää pyynnön silti.
     }
   };
 
@@ -266,7 +272,7 @@ async function request<T>(
   try {
     const pending = invoke(api, requestId);
     signal?.addEventListener("abort", cancel, { once: true });
-    // Send cancellation after dispatch even if the signal aborted during invoke.
+    // Lähettää peruutuksen myös, jos signaali ehti laueta IPC-kutsun aikana.
     if (signal?.aborted) cancel();
     reply = await pending;
   } catch {
@@ -379,7 +385,7 @@ export async function searchGuides(query: string, signal?: AbortSignal): Promise
   );
 }
 
-// Avaa ohjeen ID:llä tai tiedostonimellä ja rajaa lukijan julkaistuun sisältöön.
+// Ilman versiota hyväksyy julkaistun oppaan. Ask-viite voi pyytää tarkan version.
 export async function getGuideDetails(guideRef: string, signal?: AbortSignal, version?: string): Promise<GuideDetails> {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(guideRef)
     || (version !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(version))) {

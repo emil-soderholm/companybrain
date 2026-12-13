@@ -11,6 +11,7 @@ type MarkdownNode = {
   data?: { hProperties: { dataAskCitation: number } };
 };
 
+// Muuttaa tunnetut tekstiviitteet painikkeiksi koskematta koodiin tai Markdown-linkkeihin.
 function linkCitations(node: MarkdownNode, indices: ReadonlySet<number>) {
   if (!node.children || ["link", "linkReference", "code", "inlineCode"].includes(node.type)) return;
 
@@ -34,6 +35,7 @@ function linkCitations(node: MarkdownNode, indices: ReadonlySet<number>) {
   });
 }
 
+// Memoisointi pitää avauspainikkeen samana, kun lähdepaneeli avautuu ja sulkeutuu.
 const AskMarkdown = memo(function AskMarkdown({ body, extractive, indices, onCite }: {
   body: string;
   extractive: boolean;

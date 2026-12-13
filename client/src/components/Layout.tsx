@@ -1,3 +1,4 @@
+// Jakaa sivupalkin ja sisältöalueen niin, että kapeassa ikkunassa ne pinoutuvat.
 import type { ReactNode } from "react";
 
 type LayoutProps = {
